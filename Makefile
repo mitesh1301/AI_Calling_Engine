@@ -2,6 +2,15 @@
 AGENT ?= fintech-partnerships
 PERSONA ?= skeptical_tester
 
+# Use uv when it's installed; otherwise use the active Python virtual environment (python -m venv).
+ifneq ($(shell command -v uv 2>/dev/null),)
+  RUN := uv run
+  BACKEND_INSTALL := uv sync
+else
+  RUN :=
+  BACKEND_INSTALL := python -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else "Python 3.11+ needed: activate a venv made with Python 3.12")' && python -m pip install -r requirements-dev.txt
+endif
+
 .PHONY: help setup dev backend frontend test lint format simulate simulate-all
 
 help:
@@ -13,12 +22,12 @@ help:
 	@echo "make simulate-all  run every persona against AGENT"
 
 setup:
-	cd backend && uv sync
+	cd backend && $(BACKEND_INSTALL)
 	cd frontend && npm install --no-audit --no-fund
 	@test -f .env || (cp .env.example .env && echo "Created .env: add your ANTHROPIC_API_KEY to it.")
 
 backend:
-	cd backend && uv run uvicorn app.main:app --reload --port 8000
+	cd backend && $(RUN) python -m uvicorn app.main:app --reload --port 8000
 
 frontend:
 	cd frontend && npm run dev
@@ -29,17 +38,17 @@ dev:
 	@$(MAKE) -j2 backend frontend
 
 test:
-	cd backend && uv run pytest -q
+	cd backend && $(RUN) python -m pytest -q
 	cd frontend && npm run typecheck
 
 lint:
-	cd backend && uv run ruff check app tests && uv run ruff format --check app tests
+	cd backend && $(RUN) python -m ruff check app tests && $(RUN) python -m ruff format --check app tests
 
 format:
-	cd backend && uv run ruff format app tests && uv run ruff check --fix app tests
+	cd backend && $(RUN) python -m ruff format app tests && $(RUN) python -m ruff check --fix app tests
 
 simulate:
-	cd backend && uv run python -m app.simulator.cli --agent $(AGENT) --persona $(PERSONA)
+	cd backend && $(RUN) python -m app.simulator.cli --agent $(AGENT) --persona $(PERSONA)
 
 simulate-all:
-	cd backend && uv run python -m app.simulator.cli --agent $(AGENT) --all
+	cd backend && $(RUN) python -m app.simulator.cli --agent $(AGENT) --all

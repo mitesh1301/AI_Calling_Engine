@@ -6,7 +6,7 @@ Runs natively; no Docker needed. You need your Anthropic API key and a running M
 
 | Tool | Version | Install |
 |---|---|---|
-| uv (Python manager) | latest | `curl -LsSf https://astral.sh/uv/install.sh \| sh` then open a new terminal. uv downloads Python 3.12 for the project by itself. |
+| Python 3.11+ via uv (recommended) or your own venv | uv latest, or Python 3.12 | `curl -LsSf https://astral.sh/uv/install.sh \| sh` then open a new terminal; uv downloads Python 3.12 by itself. Or see "Without uv" below. |
 | Node.js | 22 LTS (20.19+ works) | Installer from nodejs.org (macOS x64 `.pkg`), or `nvm install 22` |
 | MongoDB | 6.0 or newer, running on `localhost:27017` | You already have it. Check with `mongosh --eval "db.runCommand({ping:1})"` |
 | GNU make | built into macOS (Xcode command line tools) | `xcode-select --install` if `make` is missing |
@@ -26,6 +26,31 @@ make setup
 ```
 
 `make setup` installs backend and frontend dependencies and creates `.env` from `.env.example`.
+
+### Without uv: your own virtual environment
+
+uv is optional. If it isn't installed, `make` uses whichever Python virtual environment is active.
+The backend needs **Python 3.11 or newer**; the `python3` that ships with macOS is usually 3.9, so
+install Python 3.12 from python.org (macOS 64-bit universal2 installer) first. Then, from `backend/`:
+
+```bash
+python3.12 -m venv venv_ai_calling_agent
+```
+
+```bash
+source venv_ai_calling_agent/bin/activate
+```
+
+```bash
+python --version
+```
+
+```bash
+pip install -r requirements-dev.txt
+```
+
+`requirements.txt` has only what the app needs to run; `requirements-dev.txt` adds the test and
+lint tools. Activate the venv in every terminal where you run the backend or `make` targets.
 Open `.env` and set at least:
 
 ```
@@ -40,6 +65,18 @@ To use Claude through Amazon Bedrock instead, set `LLM_PROVIDER=bedrock` and `AW
 
 ```bash
 make dev
+```
+
+Or run the two parts in separate terminals. Backend, from `backend/` with the venv active:
+
+```bash
+python -m uvicorn app.main:app --reload --port 8000
+```
+
+Frontend, from `frontend/`:
+
+```bash
+npm run dev
 ```
 
 Open http://localhost:5173. The dashboard shows whether MongoDB and Claude are configured. On
