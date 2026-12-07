@@ -5,11 +5,14 @@ in the reference demo (`docs/reference/demo-call-analysis.md`). One engine, many
 domain is **configuration and knowledge, not new code**.
 
 - **Stack:** React (frontend), Python (backend and realtime voice), MongoDB (data)
-- **AI:** Claude through **AWS Bedrock** or the **Anthropic API** (switchable by config)
+- **AI:** Claude through the **Anthropic API key (default)** or **AWS Bedrock**, one setting switches
+- **Speech:** **open-source and local by default** (no per-minute cost); cloud providers are a
+  config switch per agent
+- **Rollout:** local self-testing → India → global. Phase 1 is **English only**.
 - **Phase 1 goal:** the complete solution runs locally with `docker compose up`. You create a
-  domain agent in the UI, talk to it in the browser (no phone line needed), review the
-  transcript, recording and outcome, and optionally call a real phone through a telephony
-  provider and a tunnel.
+  domain agent in the UI, then **simulate inbound and outbound calls in the browser** (ringing,
+  answer, hang up, phone-quality audio), review the transcript, recording and outcome. Real
+  phone lines (inbound and outbound) come in Phase 2, once the core works.
 
 ---
 
@@ -40,7 +43,8 @@ The key requirements for a natural call:
    the caller nor waits awkwardly.
 3. **Barge-in.** When the caller starts speaking, TTS stops, the in-flight LLM request is
    cancelled, and the conversation history records only what was actually spoken.
-4. **Latency budget** (voice-to-voice, target p50 under about 1.2 s):
+4. **Latency budget** (voice-to-voice, production target p50 under about 1.2 s; local CPU speech
+   in Phase 1 will be slower, see section 2.1):
 
    | Step | Budget |
    |---|---|
@@ -59,17 +63,75 @@ The key requirements for a natural call:
 | Concern | Choice for Phase 1 | Why / alternatives |
 |---|---|---|
 | Realtime voice framework | **Pipecat** (open-source Python) | Provides the hard parts: frame pipeline, VAD, interruptions, WebRTC transport for the browser, and serializers for Twilio, Plivo and Exotel media streams. Writing this from scratch takes months. Alternative: LiveKit Agents. |
-| LLM | **Claude** through the official `anthropic` Python SDK: `Anthropic()` for the direct API or `AnthropicBedrockMantle(aws_region=...)` for Bedrock, chosen by `LLM_PROVIDER` | One code path for both providers. We plug our own small Claude LLM service into Pipecat so we control prompt caching, tools and mid-call instructions. |
+| LLM | **Claude** through the official `anthropic` Python SDK and the Messages API. `LLM_PROVIDER=anthropic` (default) uses `Anthropic()` with `ANTHROPIC_API_KEY`; `LLM_PROVIDER=bedrock` uses `AnthropicBedrockMantle(aws_region=...)` with your AWS credentials | One code path for both providers. We plug our own small Claude LLM service into Pipecat so we control prompt caching, tools and mid-call instructions. Not the Claude Agent SDK: see section 2.2. |
 | LLM model per agent | Configurable per agent: Claude Haiku 5.5, Sonnet 5.5 or Opus 5.5 (Bedrock IDs take an `anthropic.` prefix) | Live turns need a fast first sentence, so we benchmark all three at low effort in the simulator (M1/M2) and choose per domain on measured latency and quality. Post-call analysis is not latency-sensitive and can use a stronger model. |
-| STT | **Amazon Transcribe Streaming** (you already have AWS) | Supports en-IN and hi-IN and custom vocabulary for brand names. Pluggable: Deepgram, or Sarvam for Indian languages and Hinglish. |
-| TTS | **Amazon Polly** (neural / generative voices) | Pluggable: ElevenLabs or Cartesia for more natural voices, Sarvam for Indian languages. Voice is chosen per agent. |
+| STT (speech to text) | **Open source, local: faster-whisper** (default) | Pluggable per agent; full option list in section 2.1. |
+| TTS (text to speech) | **Open source, local: Kokoro** (default) | Pluggable per agent; full option list in section 2.1. |
 | Backend API | **FastAPI** + Pydantic v2, async | Same process family as the voice workers; WebSocket support for live transcripts. |
 | Database | **MongoDB** (Docker image `mongodb/mongodb-atlas-local`) with **Beanie** ODM / Motor | The Atlas Local image supports `$vectorSearch` on your laptop, so the knowledge base needs no extra vector DB. |
-| Embeddings (knowledge base) | Amazon Titan Text Embeddings v2 on Bedrock | Only needed when a domain's knowledge is too large to sit in the prompt (see section 4). |
+| Embeddings (knowledge base) | Open source, local: `bge-small-en-v1.5` via fastembed (default); Titan v2 on Bedrock or other API as options | Only needed when a domain's knowledge is too large to sit in the prompt (see section 4). |
 | Background jobs | asyncio tasks in Phase 1; Redis + arq when we scale | Keep Phase 1 simple. |
 | Frontend | **React + Vite + TypeScript**, Tailwind + shadcn/ui, TanStack Query | Browser softphone uses WebRTC to the voice pipeline. |
-| Local phone testing | Twilio, Plivo or Exotel number + `ngrok`/`cloudflared` tunnel | Exotel or Plivo if calling Indian numbers. |
+| Call simulation (Phase 1) | Browser softphone over WebRTC: simulated inbound (agent "rings" you) and outbound (you dial the agent), optional **8 kHz phone-line audio mode** | Tests the whole engine without a phone line, with audio quality close to a real call. |
+| Telephony (Phase 2) | Exotel or Plivo for India, Twilio/Telnyx/Vonage for global, SIP later | Pipecat ships audio adapters for all of these, so adding a phone line is a new transport, not a rewrite. |
 | Packaging | `docker compose` (mongo, backend, frontend) | One command to run locally. |
+
+### 2.1 Speech providers: open source by default, any provider later
+
+Every agent profile picks its speech engines, for example
+`stt: { provider: whisper, model: small.en }` and `tts: { provider: kokoro, voice: af_heart }`.
+The backend has one `STTFactory` and one `TTSFactory`. Pipecat already includes all of these
+engines, so adding a provider is a small adapter plus config, and the rest of the engine never
+changes.
+
+**Speech to text**
+
+| Provider | Type | Notes |
+|---|---|---|
+| **faster-whisper** (default) | Open source (MIT), local | Good English accuracy. Model size by hardware: `base.en`/`small.en` on CPU, `large-v3-turbo` on an NVIDIA GPU. On Apple Silicon use the MLX build. Transcribes after each utterance (VAD-segmented), not word by word. |
+| Moonshine | Open source (MIT), local | Very small and fast on CPU, English only. Good if Whisper is too slow on your machine. |
+| NVIDIA Parakeet | Open source, local or NVIDIA-hosted | Highly accurate English; best with an NVIDIA GPU. |
+| Deepgram | Cloud API | Real streaming, very low latency; strong production choice. |
+| Amazon Transcribe | Cloud (AWS) | en-IN / hi-IN support, custom vocabulary. |
+| Sarvam | Cloud API (India) | For Hindi, Hinglish and regional languages in a later phase. |
+
+**Text to speech**
+
+| Provider | Type | Notes |
+|---|---|---|
+| **Kokoro** (default) | Open source (Apache-2.0), local | Natural voices from an 82M-parameter model; real-time on a modern CPU. |
+| Piper | Open source (MIT), local | Fastest and lightest; slightly more robotic. Check each voice's license. |
+| XTTS-v2 | Open source, local | Voice cloning, but **non-commercial license**: testing only. |
+| ElevenLabs / Cartesia | Cloud API | Most natural voices, lowest-latency streaming. |
+| Amazon Polly | Cloud (AWS) | Indian English voices; one AWS bill. |
+| Sarvam | Cloud API (India) | Indian languages in a later phase. |
+
+**Voice activity and end-of-turn detection** are open source in all modes (Silero VAD and
+Pipecat's smart-turn model).
+
+Things to know about local speech: latency depends on your hardware. A laptop CPU will likely
+land at about 1.5–2.5 s voice-to-voice, a GPU or Apple Silicon at about 1 s. The per-turn
+latency meter shows where the time goes. Cloud speech providers are the main way to reach the
+lowest latency in production, and switching an agent to one is a config change.
+
+### 2.2 Why not the Claude Agent SDK
+
+The Claude Agent SDK is Claude Code packaged as a library. It is built for long autonomous tasks
+that use files, a shell and many tool calls over seconds or minutes. A phone call needs
+the opposite: a reply that starts speaking within a few hundred milliseconds, that can be
+cancelled instantly when the caller interrupts, with a small fixed set of tools. So the live call
+uses the **Messages API directly** (streaming and tool use through the `anthropic` SDK) with our
+own small turn loop. It is also the path that works the same on the Anthropic API and on Bedrock.
+Managed Agents (Anthropic-hosted agents) do not fit live calls either, for the same latency reasons.
+
+Where Claude is used, all through the same `anthropic` SDK:
+
+| Use | Call type |
+|---|---|
+| Live conversation turns | Streaming Messages API + tool use, prompt caching |
+| Post-call summary and outcome | One Messages API call with structured outputs (JSON schema from the agent profile) |
+| Simulator caller personas and judge | Messages API calls |
+| "Draft an agent from my website/docs" helper in the agent builder (later) | Messages API with web fetch; the Agent SDK could be reconsidered here because it is offline work, not a live call |
 
 ---
 
@@ -82,9 +144,10 @@ knowledge. Example, recreating the demo:
 ```yaml
 name: Partnerships outreach
 domain: fintech-partnerships
-language: en-IN
-voice: { provider: polly, voice_id: Kajal, engine: neural }
-llm: { model: claude-haiku-5-5, effort: low }
+language: en
+llm: { provider: anthropic, model: claude-haiku-5-5, effort: low }   # provider: anthropic | bedrock
+stt: { provider: whisper, model: small.en, custom_vocabulary: [Acme Payments, POS, payment gateway] }
+tts: { provider: kokoro, voice: af_heart, speed: 1.0 }
 persona:
   agent_name: Priya
   company: Acme Payments
@@ -117,7 +180,6 @@ guardrails:
   respect_preferences: true              # e.g. "I don't want a human" → don't push the handoff
   never: [promise pricing not in the knowledge base, collect card or bank details]
 tools: [end_call, schedule_callback, transfer_to_human, send_details, save_field, search_knowledge]
-stt: { custom_vocabulary: [Acme Payments, POS, payment gateway] }
 call_rules: { max_duration_s: 300, silence_timeout_s: 8, voicemail: leave_message }
 outcome_schema:                          # filled by post-call analysis
   interested: boolean
@@ -209,8 +271,8 @@ AI_Calling_Engine/
 │   │   ├── llm/                    # Claude client factory (Anthropic | Bedrock), Pipecat LLM service
 │   │   ├── voice/
 │   │   │   ├── pipeline.py         # builds a Pipecat pipeline from an agent profile
-│   │   │   ├── transports/         # webrtc (browser), twilio, plivo, exotel
-│   │   │   ├── services/           # stt_factory, tts_factory
+│   │   │   ├── transports/         # webrtc browser softphone (Phase 1); exotel, plivo, twilio (Phase 2)
+│   │   │   ├── services/           # stt_factory, tts_factory (open-source local + cloud providers)
 │   │   │   └── processors/         # transcript recorder, latency meter, silence watchdog, DTMF
 │   │   ├── knowledge/              # ingest, chunk, embed, search
 │   │   ├── analysis/               # post-call structured analysis
@@ -220,7 +282,8 @@ AI_Calling_Engine/
 │   └── pyproject.toml
 ├── frontend/                       # Vite + React + TS
 ├── domains/                        # YAML templates: fintech-partnerships, clinic-appointments, ...
-├── docker-compose.yml              # mongo (atlas-local), backend, frontend
+├── docker-compose.yml              # mongo (atlas-local), backend, frontend; optional GPU profile for speech
+├── models/                         # downloaded local speech/embedding models (git-ignored)
 ├── .env.example
 └── docs/
 ```
@@ -235,15 +298,16 @@ Estimates assume one full-time developer working with Claude Code; they shrink w
 |---|---|---|---|
 | **M0** | Foundations (2–3 days) | Monorepo, docker compose (Mongo Atlas Local, backend, frontend), settings and `.env.example`, health checks, lint and test setup | `docker compose up` shows the React shell talking to FastAPI and Mongo |
 | **M1** | Conversation brain, text mode (week 1) | Agent profile schema, prompt builder, Claude client switchable between Bedrock and Anthropic, tools, stage tracking, text chat in the test console, **simulator** with personas and LLM judge, demo domain as the first template | The demo scenario, including the "skeptical tester" persona, passes in text with a judge score above the threshold, and fixes the weaknesses listed in the demo analysis |
-| **M2** | Voice in the browser (week 2) | Pipecat pipeline, WebRTC transport, Transcribe STT, Polly TTS, VAD and turn detection, barge-in, silence handling, end call, live transcript over WebSocket, per-turn latency metrics | Natural two-way voice call from the browser; interruptions work; p50 voice-to-voice under about 1.2–1.5 s measured locally |
+| **M2** | Voice in the browser (week 2) | Pipecat pipeline, WebRTC transport, STT/TTS factories with **faster-whisper + Kokoro** as defaults (plus Moonshine and Piper as local alternatives), VAD and turn detection, barge-in, silence handling, end call, live transcript over WebSocket, per-turn latency metrics | Natural two-way voice call from the browser with fully local speech; interruptions work; latency measured per turn on your machine |
 | **M3** | Domain customisation and knowledge (week 3) | Agent builder UI, voice preview, versioning, YAML import/export, knowledge ingestion (PDF/URL/text) with inline or vector-search mode, 3–4 domain templates | A new domain agent is created from the UI only (no code), and answers from its uploaded knowledge |
 | **M4** | Records and analytics (week 4) | Call recording (stereo WAV), transcript and event storage, post-call structured analysis, calls list and detail page with playback, dashboard | Every test call has a recording, synced transcript, outcome fields and a summary |
-| **M5** | Real phone calls and outbound campaigns (week 5) | Telephony transport (Exotel/Plivo/Twilio) through a local tunnel, inbound number routing to an agent, contact CSV import, campaign dialer (window, concurrency, retries), voicemail detection, DTMF, warm transfer, DNC | You place a campaign of a few calls to real phones from your laptop and see outcomes in the dashboard |
+| **M5** | Simulated calling and campaigns (week 5) | Browser softphone with **simulated inbound** (you call an agent "number") and **simulated outbound** (a campaign "rings" your browser per contact: ringing, answer, decline, no-answer, voicemail), phone-line audio mode (8 kHz), simulated DTMF keypad, simulated transfer, contact CSV import, campaign runner with calling window, concurrency, retries and DNC | You run a campaign of simulated calls end to end and see outcomes in the dashboard; the same campaign code will drive real calls in Phase 2 |
 | **M6** | Hardening (week 6) | Regression suite per domain (simulator in CI), error handling and reconnects, concurrency test of several simultaneous calls, cost-per-call estimate, docs | All domain templates pass the regression suite; setup guide lets a new person run it locally in under 30 minutes |
 
 **Phase 1 is done** when you can: create an agent for a new domain in the UI, upload its
-knowledge, test it by voice in the browser, run the simulator, call real phones, and review
-recordings, transcripts and structured outcomes, all running locally.
+knowledge, run simulated inbound and outbound calls by voice in the browser with local
+open-source speech, run the persona simulator, and review recordings, transcripts and
+structured outcomes, all running locally with only a Claude API key.
 
 ---
 
@@ -264,10 +328,14 @@ recordings, transcripts and structured outcomes, all running locally.
 
 ## 10. After Phase 1 (deployment and scale)
 
+- **Phase 2, real calls (India first):** Exotel or Plivo transport (Pipecat adapters exist),
+  inbound number routing to agents, outbound dialer on real numbers, answering-machine
+  detection, real DTMF and warm transfer, Indian-English speech options (Sarvam, Transcribe
+  en-IN, Polly Indian voices), TRAI/DLT compliance checks.
 - **Phase 2, production on AWS:** containers on ECS Fargate (or EKS), MongoDB Atlas,
   Redis-backed job queue, horizontal scaling of voice workers, S3 recordings, auth and
   multi-tenant organisations, secrets in AWS Secrets Manager, monitoring and alerting.
-- **Phase 3, scale and features:** SIP trunking (LiveKit SIP or Asterisk) for lower telephony
+- **Phase 3, global and scale:** Twilio/Telnyx/Vonage for other countries, SIP trunking (LiveKit SIP or Asterisk) for lower telephony
   cost, multilingual (Hindi, Hinglish and regional languages), CRM integrations (HubSpot,
   Salesforce, Zoho) and webhooks, A/B testing of scripts, cost dashboards.
 - **Compliance before real campaigns:** India: TRAI/DLT registration, approved caller
@@ -276,12 +344,19 @@ recordings, transcripts and structured outcomes, all running locally.
 
 ---
 
-## 11. Decisions needed from you
+## 11. Decisions
 
-1. **Calling region and telephony provider** (Exotel/Plivo for India, Twilio for US/EU).
-2. **Languages** for Phase 1: English only, or Hindi/Hinglish too (affects STT/TTS vendor).
-3. **Outbound first, inbound first, or both** in Phase 1.
-4. **Voice quality vs. staying all-AWS:** Polly/Transcribe (one bill, simpler) or
-   ElevenLabs/Cartesia/Deepgram (more natural voice, extra vendors).
-5. **Default LLM provider** for local runs: Bedrock (needs model access enabled in your AWS
-   region) or the Anthropic API key.
+| Topic | Decision |
+|---|---|
+| Who uses it now | You, locally, for building and testing |
+| Rollout | India first, then global |
+| Language (Phase 1) | English only |
+| Calling (Phase 1) | No phone lines; simulated inbound and outbound calls in the browser |
+| Calling (Phase 2) | Real inbound and outbound, India first (Exotel/Plivo) |
+| Speech | Open-source local engines by default (faster-whisper, Kokoro); cloud providers selectable per agent |
+| LLM provider | Anthropic API key by default; Bedrock selectable with one setting |
+| Claude Agent SDK | Not used for live calls (section 2.2) |
+
+Still open:
+- **Your machine** (Apple Silicon Mac, NVIDIA GPU, or CPU only) decides the default local
+  speech model sizes.
