@@ -23,7 +23,15 @@ class STT(Protocol):
 class FasterWhisperSTT:
     """faster-whisper (CTranslate2). English `.en` models are smaller and more accurate for English."""
 
-    def __init__(self, model: str, models_dir: Path, *, device: str = "cpu", threads: int = 0):
+    def __init__(
+        self,
+        model: str,
+        models_dir: Path,
+        *,
+        device: str = "cpu",
+        threads: int = 0,
+        hf_token: str | None = None,
+    ):
         from faster_whisper import WhisperModel
 
         self.name = f"faster_whisper:{model}"
@@ -34,6 +42,7 @@ class FasterWhisperSTT:
             compute_type=compute_type,
             cpu_threads=threads,
             download_root=str(models_dir / "whisper"),
+            use_auth_token=hf_token,
         )
         self.multilingual = not model.endswith(".en")
         self._lock = threading.Lock()

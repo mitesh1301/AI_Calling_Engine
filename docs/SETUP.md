@@ -53,15 +53,20 @@ pip install -r requirements-dev.txt -r requirements-voice.txt
 lint tools, and `requirements-voice.txt` adds the local speech engines for voice calls
 (faster-whisper and Piper, about 300 MB). Activate the venv in every terminal where you run the
 backend or `make` targets.
-Open `.env` and set at least:
+### Keys (`.env`)
 
-```
-ANTHROPIC_API_KEY=your-key
-MONGODB_URI=mongodb://localhost:27017
-```
+`make setup` creates `.env` from `.env.example`; without make, run `cp .env.example .env` in the
+repo root. Section 1 of the file lists every key; fill in what applies to you:
 
-To use Claude through Amazon Bedrock instead, set `LLM_PROVIDER=bedrock` and `AWS_REGION` (and
-`AWS_PROFILE` if you use named profiles); credentials come from your normal AWS setup.
+| Variable | Needed? | Where to get it |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | Yes (default `LLM_PROVIDER=anthropic`) | console.anthropic.com → Settings → API Keys |
+| `MONGODB_URI` | Yes; the default `mongodb://localhost:27017` works for a local install without a password | Add `USER:PASSWORD@` to the URI if your MongoDB needs a login, or paste your Atlas URI |
+| `LLM_PROVIDER=bedrock` + `AWS_REGION` + one of: `AWS_BEARER_TOKEN_BEDROCK`, or `AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY` (+ `AWS_SESSION_TOKEN`), or `AWS_PROFILE` | Only to use Claude through AWS instead of the API key | Bedrock console (API keys, model access) or IAM; empty = your `~/.aws` setup |
+| `HF_TOKEN` | Optional | huggingface.co → Settings → Access Tokens (Read). Only speeds up speech-model downloads |
+
+Speech runs locally and needs no keys. `.env` is git-ignored, so keys never get committed. Restart
+the backend after changing it; the dashboard then shows whether Claude and MongoDB are reachable.
 
 ## 3. Run
 

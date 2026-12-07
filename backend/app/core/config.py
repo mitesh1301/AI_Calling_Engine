@@ -22,6 +22,12 @@ class Settings(BaseSettings):
     anthropic_api_key: SecretStr | None = None
     aws_region: str = "us-east-1"
     aws_profile: str | None = None
+    # Bedrock credentials: either an access key pair (plus a session token for temporary
+    # credentials), or a Bedrock API key. Leave empty to use AWS_PROFILE / ~/.aws / SSO.
+    aws_access_key_id: SecretStr | None = None
+    aws_secret_access_key: SecretStr | None = None
+    aws_session_token: SecretStr | None = None
+    aws_bearer_token_bedrock: SecretStr | None = None
     default_llm_model: str = "claude-opus-5-5"
     simulator_model: str = "claude-opus-5-5"
     judge_model: str = "claude-opus-5-5"
@@ -37,6 +43,8 @@ class Settings(BaseSettings):
     models_dir: Path = REPO_ROOT / "models"
     # CPU threads for speech-to-text; 0 lets the engine decide.
     stt_threads: int = 0
+    # Optional Hugging Face token: faster, rate-limit-free model downloads (speech models are public).
+    hf_token: SecretStr | None = None
 
     # MongoDB
     mongodb_uri: str = "mongodb://localhost:27017"
@@ -46,6 +54,12 @@ class Settings(BaseSettings):
     domains_dir: Path = REPO_ROOT / "domains"
     seed_domains_on_startup: bool = True
     cors_origins: list[str] = ["http://localhost:5173"]
+
+
+def secret(value: SecretStr | None) -> str | None:
+    """The secret's text, or None when unset or blank."""
+    text = value.get_secret_value().strip() if value else ""
+    return text or None
 
 
 @lru_cache

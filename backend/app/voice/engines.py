@@ -12,7 +12,7 @@ import threading
 from dataclasses import dataclass
 from typing import Any
 
-from app.core.config import Settings
+from app.core.config import Settings, secret
 from app.models.agent_profile import STTConfig, TTSConfig
 from app.voice.stt import STT, FasterWhisperSTT
 from app.voice.tts import TTS, KokoroTTS, MacSayTTS, PiperTTS
@@ -104,7 +104,13 @@ def load_stt(provider: str, model: str, settings: Settings) -> STT:
 
     def make() -> STT:
         log.info("Loading speech-to-text %s/%s (first use downloads the model)", provider, model)
-        engine = FasterWhisperSTT(model, settings.models_dir, device=device, threads=settings.stt_threads)
+        engine = FasterWhisperSTT(
+            model,
+            settings.models_dir,
+            device=device,
+            threads=settings.stt_threads,
+            hf_token=secret(settings.hf_token),
+        )
         engine.warm_up()
         return engine
 
@@ -114,10 +120,11 @@ def load_stt(provider: str, model: str, settings: Settings) -> STT:
 def load_tts(provider: str, voice: str, speed: float, settings: Settings) -> TTS:
     def make() -> TTS:
         log.info("Loading text-to-speech %s/%s (first use downloads the voice)", provider, voice)
+        token = secret(settings.hf_token)
         if provider == "piper":
-            return PiperTTS(voice, settings.models_dir, speed)
+            return PiperTTS(voice, settings.models_dir, speed, hf_token=token)
         if provider == "kokoro":
-            return KokoroTTS(voice, settings.models_dir, speed)
+            return KokoroTTS(voice, settings.models_dir, speed, hf_token=token)
         if provider == "macos":
             return MacSayTTS(voice, speed)
         raise SpeechUnavailable(f"Unknown text-to-speech provider '{provider}'")

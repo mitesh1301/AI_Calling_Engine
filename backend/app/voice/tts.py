@@ -33,7 +33,7 @@ def piper_voice_file(voice: str) -> str:
 
 
 class PiperTTS:
-    def __init__(self, voice: str, models_dir: Path, speed: float = 1.0):
+    def __init__(self, voice: str, models_dir: Path, speed: float = 1.0, hf_token: str | None = None):
         from huggingface_hub import hf_hub_download
 
         try:
@@ -46,8 +46,8 @@ class PiperTTS:
         self.name = f"piper:{voice}"
         local = models_dir / "piper"
         rel = piper_voice_file(voice)
-        model = hf_hub_download("rhasspy/piper-voices", rel, local_dir=local)
-        hf_hub_download("rhasspy/piper-voices", rel + ".json", local_dir=local)
+        model = hf_hub_download("rhasspy/piper-voices", rel, local_dir=local, token=hf_token)
+        hf_hub_download("rhasspy/piper-voices", rel + ".json", local_dir=local, token=hf_token)
         self.voice = PiperVoice.load(model)
         self.config = SynthesisConfig(length_scale=1.0 / speed)
         self._lock = threading.Lock()
@@ -65,14 +65,14 @@ class PiperTTS:
 class KokoroTTS:
     """Kokoro-82M via kokoro-onnx: more natural, needs a newer machine (onnxruntime 1.20+, macOS 13+)."""
 
-    def __init__(self, voice: str, models_dir: Path, speed: float = 1.0):
+    def __init__(self, voice: str, models_dir: Path, speed: float = 1.0, hf_token: str | None = None):
         from huggingface_hub import hf_hub_download
         from kokoro_onnx import Kokoro
 
         self.name = f"kokoro:{voice}"
         local = models_dir / "kokoro"
-        model = hf_hub_download("fastrtc/kokoro-onnx", "kokoro-v1.0.onnx", local_dir=local)
-        voices = hf_hub_download("fastrtc/kokoro-onnx", "voices-v1.0.bin", local_dir=local)
+        model = hf_hub_download("fastrtc/kokoro-onnx", "kokoro-v1.0.onnx", local_dir=local, token=hf_token)
+        voices = hf_hub_download("fastrtc/kokoro-onnx", "voices-v1.0.bin", local_dir=local, token=hf_token)
         self.kokoro = Kokoro(model, voices)
         if voice not in self.kokoro.get_voices():
             raise ValueError(f"Unknown Kokoro voice '{voice}'. Try af_heart, af_bella, am_michael, bf_emma.")
