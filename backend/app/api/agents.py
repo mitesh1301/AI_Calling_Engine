@@ -8,7 +8,7 @@ from app.agent.prompt_builder import build_system_prompt
 from app.agent.tools import tool_definitions
 from app.api.deps import agents_repo
 from app.models.agent_profile import AgentProfile
-from app.repositories.agents import AgentNotFound, AgentRepository, profile_from_yaml, profile_to_yaml
+from app.repositories.agents import AgentNotFound, AgentRepository, profile_from_yaml
 
 router = APIRouter(prefix="/api/agents", tags=["agents"])
 
@@ -56,7 +56,7 @@ async def create_agent(text: str = YamlBody, repo: AgentRepository = Depends(age
         raise HTTPException(409, f"Agent '{profile.id}' already exists")
     except AgentNotFound:
         pass
-    return await repo.save(profile, note="created")
+    return await repo.save(profile, note="created", yaml_text=text)
 
 
 @router.get("/{agent_id}")
@@ -66,8 +66,10 @@ async def get_agent(agent_id: str, repo: AgentRepository = Depends(agents_repo))
 
 @router.get("/{agent_id}/yaml", response_model=None)
 async def get_agent_yaml(agent_id: str, repo: AgentRepository = Depends(agents_repo)) -> dict[str, str]:
-    doc = await _get(repo, agent_id)
-    return {"yaml": profile_to_yaml(AgentProfile.model_validate(doc["profile"]))}
+    try:
+        return {"yaml": await repo.get_yaml(agent_id)}
+    except AgentNotFound:
+        raise HTTPException(404, f"Agent '{agent_id}' not found") from None
 
 
 @router.put("/{agent_id}")
@@ -80,7 +82,7 @@ async def update_agent(
         raise HTTPException(
             422, detail=[{"loc": "id", "msg": "id cannot be changed; create a new agent instead"}]
         )
-    return await repo.save(profile, note=note or "edited")
+    return await repo.save(profile, note=note or "edited", yaml_text=text)
 
 
 @router.delete("/{agent_id}", status_code=204)

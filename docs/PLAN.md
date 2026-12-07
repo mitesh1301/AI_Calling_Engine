@@ -16,6 +16,16 @@ domain is **configuration and knowledge, not new code**.
   answer, hang up, phone-quality audio), review the transcript, recording and outcome. Real
   phone lines (inbound and outbound) come in Phase 2, once the core works.
 
+## Status
+
+| Milestone | State |
+|---|---|
+| M0 Foundations | **Done**: native setup (`make setup`, `make dev`), FastAPI + MongoDB + React, tests and lint |
+| M1 Conversation brain (text) | **Done**: agent profiles (YAML), conversation engine with tools and stage tracking, text test console, persona simulator with judge, post-call analysis, two domain templates |
+| M2 Voice in the browser | Next |
+
+The full example profile is `domains/fintech-partnerships.yaml`; setup steps are in `docs/SETUP.md`.
+
 ---
 
 ## 1. How a call works
@@ -70,7 +80,7 @@ The key requirements for a natural call:
 | STT (speech to text) | **Open source, local: Moonshine** (default on your Mac; faster-whisper on faster machines) | Pluggable per agent; full option list in section 2.1. |
 | TTS (text to speech) | **Open source, local: Piper** (default on your Mac; Kokoro on faster machines) | Pluggable per agent; full option list in section 2.1. |
 | Backend API | **FastAPI** + Pydantic v2, async | Same process family as the voice workers; WebSocket support for live transcripts. |
-| Database | **MongoDB** with **Beanie** ODM / Motor. On your Mac: a free MongoDB Atlas cluster (default) or a local MongoDB install, chosen by `MONGODB_URI` | See section 2.3. Knowledge-base search works on any MongoDB: brute-force cosine search in Python for small knowledge bases, Atlas `$vectorSearch` when available. |
+| Database | **MongoDB** through PyMongo's async API. On your Mac: your local MongoDB install (or a MongoDB Atlas cluster), chosen by `MONGODB_URI` | See section 2.3. Knowledge-base search works on any MongoDB: brute-force cosine search in Python for small knowledge bases, Atlas `$vectorSearch` when available. |
 | Embeddings (knowledge base) | Open source, local: `bge-small-en-v1.5` via fastembed (default); Titan v2 on Bedrock or other API as options | Only needed when a domain's knowledge is too large to sit in the prompt (see section 4). |
 | Background jobs | asyncio tasks in Phase 1; Redis + arq when we scale | Keep Phase 1 simple. |
 | Frontend | **React + Vite + TypeScript**, Tailwind + shadcn/ui, TanStack Query | Browser softphone uses WebRTC to the voice pipeline. |
@@ -143,8 +153,8 @@ limits are speech models and tooling. The plan adapts like this:
 
 - **No Docker needed.** Python (via `uv`), Node 22 LTS and the app run natively. `make setup`
   installs everything and downloads models; `make dev` starts backend and frontend.
-- **MongoDB:** default to a **free MongoDB Atlas cluster** (no install, and its vector search
-  works). A local MongoDB install also works; just change `MONGODB_URI`.
+- **MongoDB:** your local MongoDB install (`MONGODB_URI=mongodb://localhost:27017`). A MongoDB
+  Atlas cluster also works by changing `MONGODB_URI`.
 - **Speech profile setting** `SPEECH_PROFILE=low | standard | gpu` picks default models:
 
   | Profile | STT | TTS | Meant for |
@@ -176,7 +186,7 @@ knowledge. Example, recreating the demo:
 name: Partnerships outreach
 domain: fintech-partnerships
 language: en
-llm: { provider: anthropic, model: claude-haiku-5-5, effort: low }   # provider: anthropic | bedrock
+llm: { model: claude-opus-5-5, effort: low }   # provider (anthropic | bedrock) is set in .env
 stt: { provider: whisper, model: small.en, custom_vocabulary: [Acme Payments, POS, payment gateway] }
 tts: { provider: kokoro, voice: af_heart, speed: 1.0 }
 persona:
@@ -212,11 +222,10 @@ guardrails:
   never: [promise pricing not in the knowledge base, collect card or bank details]
 tools: [end_call, schedule_callback, transfer_to_human, send_details, save_field, search_knowledge]
 call_rules: { max_duration_s: 300, silence_timeout_s: 8, voicemail: leave_message }
-outcome_schema:                          # filled by post-call analysis
-  interested: boolean
-  callback_time: string | null
-  objections: string[]
-  next_step: enum[callback, send_details, not_interested, wrong_person, call_later]
+outcome_fields:                          # filled by post-call analysis (structured outputs)
+  - { name: interested, type: boolean }
+  - { name: callback_time, type: string }
+  - { name: next_step, type: enum, options: [specialist_callback, send_details, not_interested, wrong_person] }
 ```
 
 Phase 1 ships **domain templates** alongside the demo one, for example: appointment
@@ -249,7 +258,7 @@ and inbound support FAQ. Each one is a working profile and a test persona set.
   do-not-call on request (adds the number to a DNC list), hard limits on duration and silence,
   no sensitive data collection unless the profile allows it.
 - **Post-call analysis.** After hang-up a worker sends the transcript to Claude with
-  **structured outputs** using the profile's `outcome_schema` and gets a summary, outcome,
+  **structured outputs** using the profile's `outcome_fields` and gets a summary, outcome,
   collected fields, objections and a quality score with reasons. The result is stored on the call.
 
 ---
@@ -328,7 +337,7 @@ Estimates assume one full-time developer working with Claude Code; they shrink w
 
 | # | Milestone | Deliverables | Done when |
 |---|---|---|---|
-| **M0** | Foundations (2–3 days) | Monorepo, native setup (`uv`, Node 22, `Makefile`), MongoDB connection (Atlas free or local), settings and `.env.example`, health checks, lint and test setup; optional docker compose | `make dev` on your Mac shows the React shell talking to FastAPI and MongoDB |
+| **M0** | Foundations (2–3 days) | Monorepo, native setup (`uv`, Node 22, `Makefile`), MongoDB connection (local install), settings and `.env.example`, health checks, lint and test setup; optional docker compose | `make dev` on your Mac shows the React shell talking to FastAPI and MongoDB |
 | **M1** | Conversation brain, text mode (week 1) | Agent profile schema, prompt builder, Claude client switchable between Bedrock and Anthropic, tools, stage tracking, text chat in the test console, **simulator** with personas and LLM judge, demo domain as the first template | The demo scenario, including the "skeptical tester" persona, passes in text with a judge score above the threshold, and fixes the weaknesses listed in the demo analysis |
 | **M2** | Voice in the browser (week 2) | Pipecat pipeline, WebRTC transport, STT/TTS factories with speech profiles (**Moonshine + Piper** on your Mac; faster-whisper + Kokoro on faster machines), `make bench-speech`, VAD and turn detection, barge-in, silence handling, end call, live transcript over WebSocket, per-turn latency metrics | Natural two-way voice call from the browser with fully local speech; interruptions work; latency measured per turn on your machine |
 | **M3** | Domain customisation and knowledge (week 3) | Agent builder UI, voice preview, versioning, YAML import/export, knowledge ingestion (PDF/URL/text) with inline or vector-search mode, 3–4 domain templates | A new domain agent is created from the UI only (no code), and answers from its uploaded knowledge |
@@ -386,6 +395,7 @@ structured outcomes, all running locally with only a Claude API key.
 | Calling (Phase 1) | No phone lines; simulated inbound and outbound calls in the browser |
 | Calling (Phase 2) | Real inbound and outbound, India first (Exotel/Plivo) |
 | Speech | Open-source local engines by default (Moonshine + Piper on your Mac); cloud providers selectable per agent |
-| Dev machine | 2015 Intel MacBook Pro: native run without Docker, `low` speech profile, MongoDB Atlas free cluster or local MongoDB |
+| Dev machine | 2015 Intel MacBook Pro: native run without Docker, `low` speech profile, local MongoDB |
+| Default Claude model | `claude-opus-5-5` at low effort for every role; per-agent `llm.model` can switch to Sonnet 5.5 or Haiku 5.5 after comparing them in the simulator |
 | LLM provider | Anthropic API key by default; Bedrock selectable with one setting |
 | Claude Agent SDK | Not used for live calls (section 2.2) |

@@ -55,6 +55,7 @@ def test_domains_are_seeded_and_listed(client: TestClient) -> None:
 
 def test_edit_agent_creates_new_version_and_validates(client: TestClient) -> None:
     y = client.get("/api/agents/clinic-appointments/yaml").json()["yaml"]
+    assert y.startswith("# A second domain")  # the author's YAML, comments included
     r = client.put(
         "/api/agents/clinic-appointments",
         content=y.replace("name: Clinic", "name: My Clinic"),

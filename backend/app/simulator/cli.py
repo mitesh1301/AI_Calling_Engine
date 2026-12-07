@@ -9,6 +9,8 @@ import asyncio
 import sys
 from pathlib import Path
 
+import anthropic
+
 from app.core.config import get_settings
 from app.llm.client import get_client, resolve_model
 from app.llm.turn import ClaudeBackend
@@ -89,5 +91,19 @@ async def main() -> int:
     return 1 if failures else 0
 
 
+def run() -> int:
+    try:
+        return asyncio.run(main())
+    except anthropic.AuthenticationError:
+        print("Claude rejected the credentials: set ANTHROPIC_API_KEY in .env (or AWS settings for Bedrock).")
+    except anthropic.NotFoundError as e:
+        print(f"Model not found or not enabled for your account: {e.message}")
+    except anthropic.APIConnectionError:
+        print("Could not reach the Claude API. Check your internet connection.")
+    except KeyboardInterrupt:
+        print("\nStopped.")
+    return 2
+
+
 if __name__ == "__main__":
-    raise SystemExit(asyncio.run(main()))
+    raise SystemExit(run())

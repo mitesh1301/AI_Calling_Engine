@@ -58,23 +58,39 @@ class AgentRepository:
             raise AgentNotFound(agent_id)
         return self._out(doc)
 
+    async def get_yaml(self, agent_id: str) -> str:
+        doc = await self.db.agents.find_one({"_id": agent_id})
+        if not doc:
+            raise AgentNotFound(agent_id)
+        return doc.get("yaml") or profile_to_yaml(AgentProfile.model_validate(doc["profile"]))
+
     async def get_profile(self, agent_id: str) -> tuple[AgentProfile, int]:
         doc = await self.get(agent_id)
         return AgentProfile.model_validate(doc["profile"]), doc["version"]
 
-    async def save(self, profile: AgentProfile, note: str = "") -> dict[str, Any]:
-        """Create the agent or add a new version."""
+    async def save(
+        self, profile: AgentProfile, note: str = "", yaml_text: str | None = None
+    ) -> dict[str, Any]:
+        """Create the agent or add a new version. `yaml_text` keeps the author's YAML (comments, layout)."""
         now = utcnow()
         existing = await self.db.agents.find_one({"_id": profile.id})
         version = (existing["version"] + 1) if existing else 1
         data = profile.model_dump(mode="json")
         await self.db.agent_versions.insert_one(
-            {"agent_id": profile.id, "version": version, "profile": data, "note": note, "created_at": now}
+            {
+                "agent_id": profile.id,
+                "version": version,
+                "profile": data,
+                "yaml": yaml_text,
+                "note": note,
+                "created_at": now,
+            }
         )
         doc = {
             "_id": profile.id,
             "version": version,
             "profile": data,
+            "yaml": yaml_text,
             "updated_at": now,
             "created_at": existing["created_at"] if existing else now,
         }
@@ -100,11 +116,12 @@ class AgentRepository:
         """Import domains/*.yaml for agents that don't exist yet. Returns ids imported."""
         imported = []
         for path in sorted(directory.glob("*.yaml")):
+            text = path.read_text(encoding="utf-8")
             try:
-                profile = profile_from_yaml(path.read_text(encoding="utf-8"))
+                profile = profile_from_yaml(text)
             except (ValidationError, ValueError, yaml.YAMLError) as e:
                 raise ValueError(f"{path.name}: {e}") from e
             if not await self.db.agents.find_one({"_id": profile.id}, {"_id": 1}):
-                await self.save(profile, note=f"imported from {path.name}")
+                await self.save(profile, note=f"imported from {path.name}", yaml_text=text)
                 imported.append(profile.id)
         return imported
