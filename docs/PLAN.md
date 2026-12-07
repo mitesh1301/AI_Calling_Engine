@@ -9,7 +9,9 @@ domain is **configuration and knowledge, not new code**.
 - **Speech:** **open-source and local by default** (no per-minute cost); cloud providers are a
   config switch per agent
 - **Rollout:** local self-testing → India → global. Phase 1 is **English only**.
-- **Phase 1 goal:** the complete solution runs locally with `docker compose up`. You create a
+- **Dev machine:** 2015 Intel MacBook Pro, so Phase 1 runs **natively without Docker** and uses
+  lightweight speech models (section 2.3)
+- **Phase 1 goal:** the complete solution runs locally with one command (`make dev`). You create a
   domain agent in the UI, then **simulate inbound and outbound calls in the browser** (ringing,
   answer, hang up, phone-quality audio), review the transcript, recording and outcome. Real
   phone lines (inbound and outbound) come in Phase 2, once the core works.
@@ -65,16 +67,16 @@ The key requirements for a natural call:
 | Realtime voice framework | **Pipecat** (open-source Python) | Provides the hard parts: frame pipeline, VAD, interruptions, WebRTC transport for the browser, and serializers for Twilio, Plivo and Exotel media streams. Writing this from scratch takes months. Alternative: LiveKit Agents. |
 | LLM | **Claude** through the official `anthropic` Python SDK and the Messages API. `LLM_PROVIDER=anthropic` (default) uses `Anthropic()` with `ANTHROPIC_API_KEY`; `LLM_PROVIDER=bedrock` uses `AnthropicBedrockMantle(aws_region=...)` with your AWS credentials | One code path for both providers. We plug our own small Claude LLM service into Pipecat so we control prompt caching, tools and mid-call instructions. Not the Claude Agent SDK: see section 2.2. |
 | LLM model per agent | Configurable per agent: Claude Haiku 5.5, Sonnet 5.5 or Opus 5.5 (Bedrock IDs take an `anthropic.` prefix) | Live turns need a fast first sentence, so we benchmark all three at low effort in the simulator (M1/M2) and choose per domain on measured latency and quality. Post-call analysis is not latency-sensitive and can use a stronger model. |
-| STT (speech to text) | **Open source, local: faster-whisper** (default) | Pluggable per agent; full option list in section 2.1. |
-| TTS (text to speech) | **Open source, local: Kokoro** (default) | Pluggable per agent; full option list in section 2.1. |
+| STT (speech to text) | **Open source, local: Moonshine** (default on your Mac; faster-whisper on faster machines) | Pluggable per agent; full option list in section 2.1. |
+| TTS (text to speech) | **Open source, local: Piper** (default on your Mac; Kokoro on faster machines) | Pluggable per agent; full option list in section 2.1. |
 | Backend API | **FastAPI** + Pydantic v2, async | Same process family as the voice workers; WebSocket support for live transcripts. |
-| Database | **MongoDB** (Docker image `mongodb/mongodb-atlas-local`) with **Beanie** ODM / Motor | The Atlas Local image supports `$vectorSearch` on your laptop, so the knowledge base needs no extra vector DB. |
+| Database | **MongoDB** with **Beanie** ODM / Motor. On your Mac: a free MongoDB Atlas cluster (default) or a local MongoDB install, chosen by `MONGODB_URI` | See section 2.3. Knowledge-base search works on any MongoDB: brute-force cosine search in Python for small knowledge bases, Atlas `$vectorSearch` when available. |
 | Embeddings (knowledge base) | Open source, local: `bge-small-en-v1.5` via fastembed (default); Titan v2 on Bedrock or other API as options | Only needed when a domain's knowledge is too large to sit in the prompt (see section 4). |
 | Background jobs | asyncio tasks in Phase 1; Redis + arq when we scale | Keep Phase 1 simple. |
 | Frontend | **React + Vite + TypeScript**, Tailwind + shadcn/ui, TanStack Query | Browser softphone uses WebRTC to the voice pipeline. |
 | Call simulation (Phase 1) | Browser softphone over WebRTC: simulated inbound (agent "rings" you) and outbound (you dial the agent), optional **8 kHz phone-line audio mode** | Tests the whole engine without a phone line, with audio quality close to a real call. |
 | Telephony (Phase 2) | Exotel or Plivo for India, Twilio/Telnyx/Vonage for global, SIP later | Pipecat ships audio adapters for all of these, so adding a phone line is a new transport, not a rewrite. |
-| Packaging | `docker compose` (mongo, backend, frontend) | One command to run locally. |
+| Packaging | Native: `uv` for Python, Node 22 LTS for React, a `Makefile` (`make setup`, `make dev`). `docker compose` provided as an option for newer machines and Phase 2 | Docker Desktop on a 2015 Intel Mac is slow and memory-hungry, and current versions do not support its macOS. |
 
 ### 2.1 Speech providers: open source by default, any provider later
 
@@ -88,8 +90,8 @@ changes.
 
 | Provider | Type | Notes |
 |---|---|---|
-| **faster-whisper** (default) | Open source (MIT), local | Good English accuracy. Model size by hardware: `base.en`/`small.en` on CPU, `large-v3-turbo` on an NVIDIA GPU. On Apple Silicon use the MLX build. Transcribes after each utterance (VAD-segmented), not word by word. |
-| Moonshine | Open source (MIT), local | Very small and fast on CPU, English only. Good if Whisper is too slow on your machine. |
+| **faster-whisper** (default on faster machines) | Open source (MIT), local | Good English accuracy. Model size by hardware: `base.en`/`small.en` on CPU, `large-v3-turbo` on an NVIDIA GPU. On Apple Silicon use the MLX build. Transcribes after each utterance (VAD-segmented), not word by word. |
+| **Moonshine** (default on your Mac) | Open source (MIT), local | Very small and fast on CPU, English only. Made for low-power hardware. |
 | NVIDIA Parakeet | Open source, local or NVIDIA-hosted | Highly accurate English; best with an NVIDIA GPU. |
 | Deepgram | Cloud API | Real streaming, very low latency; strong production choice. |
 | Amazon Transcribe | Cloud (AWS) | en-IN / hi-IN support, custom vocabulary. |
@@ -99,8 +101,8 @@ changes.
 
 | Provider | Type | Notes |
 |---|---|---|
-| **Kokoro** (default) | Open source (Apache-2.0), local | Natural voices from an 82M-parameter model; real-time on a modern CPU. |
-| Piper | Open source (MIT), local | Fastest and lightest; slightly more robotic. Check each voice's license. |
+| **Kokoro** (default on faster machines) | Open source (Apache-2.0), local | Natural voices from an 82M-parameter model; real-time on a modern CPU. |
+| **Piper** (default on your Mac) | Open source (MIT), local | Fastest and lightest, faster than real time even on old CPUs; slightly more robotic. Check each voice's license. |
 | XTTS-v2 | Open source, local | Voice cloning, but **non-commercial license**: testing only. |
 | ElevenLabs / Cartesia | Cloud API | Most natural voices, lowest-latency streaming. |
 | Amazon Polly | Cloud (AWS) | Indian English voices; one AWS bill. |
@@ -132,6 +134,35 @@ Where Claude is used, all through the same `anthropic` SDK:
 | Post-call summary and outcome | One Messages API call with structured outputs (JSON schema from the agent profile) |
 | Simulator caller personas and judge | Messages API calls |
 | "Draft an agent from my website/docs" helper in the agent builder (later) | Messages API with web fetch; the Agent SDK could be reconsidered here because it is offline work, not a live call |
+
+### 2.3 Running on your machine (2015 Intel MacBook Pro)
+
+That machine has an older 2–4 core Intel CPU with no GPU acceleration for AI models, and
+officially goes up to macOS 12 Monterey. Claude runs in the cloud, so the LLM is unaffected; the
+limits are speech models and tooling. The plan adapts like this:
+
+- **No Docker needed.** Python (via `uv`), Node 22 LTS and the app run natively. `make setup`
+  installs everything and downloads models; `make dev` starts backend and frontend.
+- **MongoDB:** default to a **free MongoDB Atlas cluster** (no install, and its vector search
+  works). A local MongoDB install also works; just change `MONGODB_URI`.
+- **Speech profile setting** `SPEECH_PROFILE=low | standard | gpu` picks default models:
+
+  | Profile | STT | TTS | Meant for |
+  |---|---|---|---|
+  | `low` (your Mac) | Moonshine base, or faster-whisper `base.en` int8 | Piper (medium voice) | Old/low-power CPUs |
+  | `standard` | faster-whisper `small.en` | Kokoro | Modern laptops, Apple Silicon |
+  | `gpu` | faster-whisper `large-v3-turbo` / Parakeet | Kokoro | NVIDIA GPU servers |
+
+- **Expected latency on your Mac with local speech:** about 2–3.5 s from when you stop
+  speaking to when the agent starts talking. Fine for building and testing conversation logic;
+  slower than a real product.
+- **`make bench-speech`** (part of M2) times every local speech engine on your machine with
+  sample audio and recommends the fastest setup that keeps accuracy acceptable.
+- **When you want realistic latency**, switch an agent to cloud speech (for example Deepgram for
+  STT and Cartesia or ElevenLabs for TTS, which have free trial credits). That is a config change,
+  and latency should drop to about 1–1.5 s.
+- **Memory:** with 8 GB RAM, close heavy apps while testing; 16 GB is comfortable. Local models
+  use well under 1 GB in the `low` profile.
 
 ---
 
@@ -282,7 +313,8 @@ AI_Calling_Engine/
 │   └── pyproject.toml
 ├── frontend/                       # Vite + React + TS
 ├── domains/                        # YAML templates: fintech-partnerships, clinic-appointments, ...
-├── docker-compose.yml              # mongo (atlas-local), backend, frontend; optional GPU profile for speech
+├── Makefile                        # setup, dev, test, bench-speech (native run, default)
+├── docker-compose.yml              # optional: mongo (atlas-local), backend, frontend
 ├── models/                         # downloaded local speech/embedding models (git-ignored)
 ├── .env.example
 └── docs/
@@ -296,9 +328,9 @@ Estimates assume one full-time developer working with Claude Code; they shrink w
 
 | # | Milestone | Deliverables | Done when |
 |---|---|---|---|
-| **M0** | Foundations (2–3 days) | Monorepo, docker compose (Mongo Atlas Local, backend, frontend), settings and `.env.example`, health checks, lint and test setup | `docker compose up` shows the React shell talking to FastAPI and Mongo |
+| **M0** | Foundations (2–3 days) | Monorepo, native setup (`uv`, Node 22, `Makefile`), MongoDB connection (Atlas free or local), settings and `.env.example`, health checks, lint and test setup; optional docker compose | `make dev` on your Mac shows the React shell talking to FastAPI and MongoDB |
 | **M1** | Conversation brain, text mode (week 1) | Agent profile schema, prompt builder, Claude client switchable between Bedrock and Anthropic, tools, stage tracking, text chat in the test console, **simulator** with personas and LLM judge, demo domain as the first template | The demo scenario, including the "skeptical tester" persona, passes in text with a judge score above the threshold, and fixes the weaknesses listed in the demo analysis |
-| **M2** | Voice in the browser (week 2) | Pipecat pipeline, WebRTC transport, STT/TTS factories with **faster-whisper + Kokoro** as defaults (plus Moonshine and Piper as local alternatives), VAD and turn detection, barge-in, silence handling, end call, live transcript over WebSocket, per-turn latency metrics | Natural two-way voice call from the browser with fully local speech; interruptions work; latency measured per turn on your machine |
+| **M2** | Voice in the browser (week 2) | Pipecat pipeline, WebRTC transport, STT/TTS factories with speech profiles (**Moonshine + Piper** on your Mac; faster-whisper + Kokoro on faster machines), `make bench-speech`, VAD and turn detection, barge-in, silence handling, end call, live transcript over WebSocket, per-turn latency metrics | Natural two-way voice call from the browser with fully local speech; interruptions work; latency measured per turn on your machine |
 | **M3** | Domain customisation and knowledge (week 3) | Agent builder UI, voice preview, versioning, YAML import/export, knowledge ingestion (PDF/URL/text) with inline or vector-search mode, 3–4 domain templates | A new domain agent is created from the UI only (no code), and answers from its uploaded knowledge |
 | **M4** | Records and analytics (week 4) | Call recording (stereo WAV), transcript and event storage, post-call structured analysis, calls list and detail page with playback, dashboard | Every test call has a recording, synced transcript, outcome fields and a summary |
 | **M5** | Simulated calling and campaigns (week 5) | Browser softphone with **simulated inbound** (you call an agent "number") and **simulated outbound** (a campaign "rings" your browser per contact: ringing, answer, decline, no-answer, voicemail), phone-line audio mode (8 kHz), simulated DTMF keypad, simulated transfer, contact CSV import, campaign runner with calling window, concurrency, retries and DNC | You run a campaign of simulated calls end to end and see outcomes in the dashboard; the same campaign code will drive real calls in Phase 2 |
@@ -353,10 +385,7 @@ structured outcomes, all running locally with only a Claude API key.
 | Language (Phase 1) | English only |
 | Calling (Phase 1) | No phone lines; simulated inbound and outbound calls in the browser |
 | Calling (Phase 2) | Real inbound and outbound, India first (Exotel/Plivo) |
-| Speech | Open-source local engines by default (faster-whisper, Kokoro); cloud providers selectable per agent |
+| Speech | Open-source local engines by default (Moonshine + Piper on your Mac); cloud providers selectable per agent |
+| Dev machine | 2015 Intel MacBook Pro: native run without Docker, `low` speech profile, MongoDB Atlas free cluster or local MongoDB |
 | LLM provider | Anthropic API key by default; Bedrock selectable with one setting |
 | Claude Agent SDK | Not used for live calls (section 2.2) |
-
-Still open:
-- **Your machine** (Apple Silicon Mac, NVIDIA GPU, or CPU only) decides the default local
-  speech model sizes.
