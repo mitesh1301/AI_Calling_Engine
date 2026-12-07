@@ -29,6 +29,8 @@ def create_app(*, connect_db: bool = True) -> FastAPI:
             if imported:
                 log.info("Imported domain agents: %s", ", ".join(imported))
         log.info("LLM provider: %s, default model: %s", settings.llm_provider, settings.default_llm_model)
+        if settings.cors_origins:
+            log.info("Open the app: %s  (start it with `npm run dev` in frontend/)", settings.cors_origins[0])
         yield
         if connect_db:
             await db.close()
