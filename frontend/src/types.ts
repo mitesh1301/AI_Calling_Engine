@@ -17,6 +17,7 @@ export interface AgentProfile {
   guardrails: { max_deflections: number; never: string[] };
   tools: string[];
   llm: { model: string | null; effort: string; thinking: string; max_tokens: number };
+  call_rules?: { silence_timeout_s: number; end_of_turn_silence_ms: number; allow_interruptions: boolean };
   stt: { provider: string; model: string | null };
   tts: { provider: string; voice: string | null };
   contact_fields: string[];
@@ -39,6 +40,10 @@ export interface TurnMetrics {
   output_tokens: number;
   cache_read_tokens: number;
   cache_write_tokens: number;
+  // voice calls only
+  stt_ms?: number | null;
+  tts_first_audio_ms?: number | null;
+  voice_latency_ms?: number | null;
 }
 
 export type Speaker = "agent" | "caller" | "tool" | "event";
@@ -169,4 +174,25 @@ export type CallEvent =
   | { type: "state"; state: CallState }
   | { type: "turn_complete"; text: string; ended: boolean; end_reason: string | null; metrics: TurnMetrics }
   | { type: "call_ended"; reason: string | null }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string; fatal?: boolean };
+
+// Extra events on the voice WebSocket /api/sessions/{id}/voice (on top of CallEvent)
+export type VoiceEvent =
+  | CallEvent
+  | { type: "status"; status: string; message?: string }
+  | { type: "ready"; stt: string; tts: string; vad: string; notes: string[] }
+  | { type: "vad"; speaking: boolean }
+  | { type: "caller_transcript"; text: string; typed: boolean }
+  | { type: "agent_audio_start"; seq: number }
+  | { type: "interrupt"; heard: string }
+  | { type: "agent_line"; text: string }
+  | { type: "turn_metrics"; metrics: TurnMetrics };
+
+export interface SpeechStatus {
+  profile: string;
+  defaults: { stt: string; stt_model: string; tts: string };
+  installed: Record<string, boolean>;
+  vad: string;
+  ready: boolean;
+  models_dir: string;
+}

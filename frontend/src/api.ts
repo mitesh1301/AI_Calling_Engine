@@ -4,6 +4,7 @@ import type {
   CallState,
   CallSummary,
   Health,
+  SpeechStatus,
   Persona,
   SimulationRun,
   Stats,
@@ -51,6 +52,7 @@ const yaml = (method: string, text: string): RequestInit => ({
 export const api = {
   health: () => request<Health>("/api/health"),
   stats: () => request<Stats>("/api/stats"),
+  speech: () => request<SpeechStatus>("/api/speech"),
 
   agents: () => request<AgentDoc[]>("/api/agents"),
   agent: (id: string) => request<AgentDoc>(`/api/agents/${id}`),
@@ -63,10 +65,10 @@ export const api = {
   updateAgent: (id: string, text: string) => request<AgentDoc>(`/api/agents/${id}`, yaml("PUT", text)),
   deleteAgent: (id: string) => request<void>(`/api/agents/${id}`, { method: "DELETE" }),
 
-  startCall: (agent_id: string, direction: string, contact: Record<string, string>) =>
+  startCall: (agent_id: string, direction: string, contact: Record<string, string>, channel = "text") =>
     request<{ call_id: string; opening: string; model: string; agent_name: string; state: CallState }>(
       "/api/sessions",
-      json({ agent_id, direction, contact }),
+      json({ agent_id, direction, contact, channel }),
     ),
   calls: (agentId?: string) => request<CallSummary[]>(`/api/calls${agentId ? `?agent_id=${agentId}` : ""}`),
   call: (id: string) => request<CallRecord>(`/api/calls/${id}`),
@@ -80,7 +82,7 @@ export const api = {
   simulation: (id: string) => request<SimulationRun>(`/api/simulations/${id}`),
 };
 
-export function callSocketUrl(callId: string): string {
+export function callSocketUrl(callId: string, kind: "ws" | "voice" = "ws"): string {
   const proto = window.location.protocol === "https:" ? "wss" : "ws";
-  return `${proto}://${window.location.host}/api/sessions/${callId}/ws`;
+  return `${proto}://${window.location.host}/api/sessions/${callId}/${kind}`;
 }

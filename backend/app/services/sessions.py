@@ -106,6 +106,16 @@ class SessionManager:
             session.engine.caller_hung_up()
             await self._finish(session)
 
+    async def save(self, session: LiveSession) -> None:
+        """Persist the latest transcript and metrics (also after the call has finished)."""
+        await self._persist(session)
+
+    async def end_if_ended(self, session: LiveSession) -> None:
+        """Finish a call the engine ended outside a caller turn (e.g. caller stayed silent)."""
+        async with session.lock:
+            if session.engine.ended:
+                await self._finish(session)
+
     async def _persist(self, session: LiveSession) -> None:
         session.record.transcript = list(session.engine.transcript)
         session.record.state = session.engine.state

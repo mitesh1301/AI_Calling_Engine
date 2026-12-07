@@ -4,14 +4,14 @@ PERSONA ?= skeptical_tester
 
 # Use uv when it's installed; otherwise use the active Python virtual environment (python -m venv).
 ifneq ($(shell command -v uv 2>/dev/null),)
-  RUN := uv run
-  BACKEND_INSTALL := uv sync
+  RUN := uv run --extra voice
+  BACKEND_INSTALL := uv sync --extra voice
 else
   RUN :=
-  BACKEND_INSTALL := python -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else "Python 3.11+ needed: activate a venv made with Python 3.12")' && python -m pip install -r requirements-dev.txt
+  BACKEND_INSTALL := python -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else "Python 3.11+ needed: activate a venv made with Python 3.12")' && python -m pip install -r requirements-dev.txt -r requirements-voice.txt
 endif
 
-.PHONY: help setup dev backend frontend test lint format simulate simulate-all
+.PHONY: help setup dev backend frontend test lint format simulate simulate-all voice-models bench-speech
 
 help:
 	@echo "make setup         install backend (uv) and frontend (npm) dependencies, create .env"
@@ -20,6 +20,8 @@ help:
 	@echo "make lint          ruff lint and format check"
 	@echo "make simulate      run one simulated call in the terminal (AGENT=..., PERSONA=...)"
 	@echo "make simulate-all  run every persona against AGENT"
+	@echo "make voice-models  download the speech models the agents use (about 200 MB, once)"
+	@echo "make bench-speech  time speech-to-text and text-to-speech on this machine"
 
 setup:
 	cd backend && $(BACKEND_INSTALL)
@@ -52,3 +54,9 @@ simulate:
 
 simulate-all:
 	cd backend && $(RUN) python -m app.simulator.cli --agent $(AGENT) --all
+
+voice-models:
+	cd backend && $(RUN) python -m app.voice.prepare
+
+bench-speech:
+	cd backend && $(RUN) python -m app.voice.bench

@@ -31,6 +31,13 @@ class Settings(BaseSettings):
     # or a text block in the user turn (any model).
     state_injection: Literal["system", "user"] = "system"
 
+    # Speech (voice calls). The profile picks default engines and models for the hardware:
+    # low = old/low-power CPUs (e.g. a 2015 Intel Mac), standard = modern laptops, gpu = NVIDIA servers.
+    speech_profile: Literal["low", "standard", "gpu"] = "low"
+    models_dir: Path = REPO_ROOT / "models"
+    # CPU threads for speech-to-text; 0 lets the engine decide.
+    stt_threads: int = 0
+
     # MongoDB
     mongodb_uri: str = "mongodb://localhost:27017"
     mongodb_db: str = "calling_engine"

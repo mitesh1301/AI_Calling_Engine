@@ -13,6 +13,6 @@ dist/
 
 # Env and local data
 .env
-models/
-recordings/
+/models/
+/recordings/
 .DS_Store

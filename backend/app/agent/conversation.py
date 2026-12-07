@@ -65,6 +65,8 @@ class ConversationEngine:
         self.messages: list[Any] = []
         self.transcript: list[TranscriptEntry] = []
         self.started_at: float | None = None
+        # Things that happened between turns (interruptions, silence prompts) for the next state note.
+        self.pending_notes: list[str] = []
 
     # ------------------------------------------------------------------ helpers
     @property
@@ -103,6 +105,36 @@ class ConversationEngine:
             self.state.end_reason = "caller_hung_up"
             self.transcript.append(TranscriptEntry(speaker="event", text="Caller hung up"))
 
+    # ------------------------------------------------------------------ voice events between turns
+    def note_interruption(self, heard: str) -> None:
+        """The caller talked over the agent: tell the model what the caller actually heard."""
+        heard = heard.strip()
+        if heard:
+            self.pending_notes.append(
+                f'The caller interrupted you. They heard only: "{heard}" and none of the rest of your '
+                "last reply. Respond to what they say now; repeat anything important they missed."
+            )
+        else:
+            self.pending_notes.append("The caller interrupted you before hearing your last reply.")
+        self.transcript.append(TranscriptEntry(speaker="event", text="Caller interrupted the agent"))
+
+    def silence_prompt(self) -> str:
+        """The caller has gone quiet: a short check-in line, recorded for the model's next turn."""
+        line = "Sorry, are you still there?"
+        self.pending_notes.append(f'The caller was silent for a while, so you asked: "{line}"')
+        self.transcript.append(TranscriptEntry(speaker="agent", text=line, data={"kind": "silence_prompt"}))
+        return line
+
+    def end_for_silence(self) -> str:
+        """End the call politely after the caller stayed silent through a check-in."""
+        closing = render(self.profile.closing, self._template_context())
+        line = f"I can't hear you, so I'll let you go. {closing}"
+        self.state.ended = True
+        self.state.end_reason = "no_response"
+        self.transcript.append(TranscriptEntry(speaker="agent", text=line, data={"kind": "silence_end"}))
+        self.transcript.append(TranscriptEntry(speaker="event", text="Call ended: no response from caller"))
+        return line
+
     # ------------------------------------------------------------------ turns
     async def handle_caller_turn(self, text: str, emit: Emit = _no_emit) -> AgentTurn:
         if self.started_at is None:
@@ -121,6 +153,9 @@ class ConversationEngine:
 
         base_len = len(self.messages)
         note = build_state_note(self.profile, self.state, self.elapsed_s())
+        if self.pending_notes:
+            note = "\n".join([*self.pending_notes, note])
+            self.pending_notes = []
         if self.state_injection == "system":
             self.messages.append({"role": "user", "content": text})
             self.messages.append({"role": "system", "content": note})

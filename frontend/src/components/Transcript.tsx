@@ -40,7 +40,16 @@ export function Transcript({ entries, streaming, showTools = true, autoScroll = 
           <div key={i} className={`bubble ${e.speaker}`}>
             <div className="who">{e.speaker === "agent" ? "Agent" : "Caller"}</div>
             <div>{e.text}</div>
-            {e.metrics && (
+            {e.metrics && e.metrics.voice_latency_ms != null && (
+              <div
+                className="metrics"
+                title="From the moment the caller stopped speaking until the agent's voice started"
+              >
+                replied in {ms(e.metrics.voice_latency_ms)} · speech-to-text {ms(e.metrics.stt_ms)} · Claude first
+                words {ms(e.metrics.first_text_ms)} · voice {ms(e.metrics.tts_first_audio_ms)}
+              </div>
+            )}
+            {e.metrics && e.metrics.voice_latency_ms == null && (
               <div className="metrics" title="Time from the caller's message to the agent's first words">
                 first words {ms(e.metrics.first_text_ms)} · {e.metrics.llm_calls} LLM call
                 {e.metrics.llm_calls === 1 ? "" : "s"}

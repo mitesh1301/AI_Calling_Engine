@@ -46,11 +46,13 @@ python --version
 ```
 
 ```bash
-pip install -r requirements-dev.txt
+pip install -r requirements-dev.txt -r requirements-voice.txt
 ```
 
-`requirements.txt` has only what the app needs to run; `requirements-dev.txt` adds the test and
-lint tools. Activate the venv in every terminal where you run the backend or `make` targets.
+`requirements.txt` has only what the app needs to run, `requirements-dev.txt` adds the test and
+lint tools, and `requirements-voice.txt` adds the local speech engines for voice calls
+(faster-whisper and Piper, about 300 MB). Activate the venv in every terminal where you run the
+backend or `make` targets.
 Open `.env` and set at least:
 
 ```
@@ -86,8 +88,9 @@ API docs: http://localhost:8000/docs.
 
 ## 4. Try it
 
-1. **Test call:** pick *Partnerships outreach (payments)*, keep the sample contact, press *Start
-   call* and reply as the person being called. The right panel shows the stage, collected details,
+1. **Test call:** choose **💬 Text** (or **🎙 Voice**, see [Voice calls](#voice-calls)), pick
+   *Partnerships outreach (payments)*, keep the sample contact, press *Start call* and reply as
+   the person being called. The right panel shows the stage, collected details,
    counters and per-turn latency. *View call record* shows the transcript and post-call analysis.
 2. **Simulator:** run the *Skeptical tester* persona (the behaviour from the reference demo) and read
    the judge's scores. Or from the terminal:
@@ -108,6 +111,60 @@ API docs: http://localhost:8000/docs.
    goal, stages, objections, knowledge and outcome fields, then *Create agent*. Or add a YAML file
    to `domains/` and restart the backend (files are imported only for ids that don't exist yet;
    after that, edit in the UI, where every save is a new version).
+
+## Voice calls
+
+Voice calls run entirely on your machine except Claude: your browser sends microphone audio to the
+backend, which detects when you stop talking (Silero VAD), transcribes you (faster-whisper),
+asks Claude, and speaks the reply (Piper). You can interrupt the agent by talking over it.
+
+1. Download the speech models once (about 200 MB; otherwise the first voice call does it):
+
+   ```bash
+   make voice-models
+   ```
+
+   Without make, from `backend/` with the venv active:
+
+   ```bash
+   python -m app.voice.prepare
+   ```
+
+2. Check the speed on your machine:
+
+   ```bash
+   make bench-speech
+   ```
+
+   It prints how long speech-to-text takes for each Whisper model (`tiny.en`, `base.en`,
+   `small.en`) and how long the voices take to speak a sentence. On an older Mac, if `base.en`
+   shows "slow", use `tiny.en`: set `stt.model: tiny.en` in the agent (Agents page) to make
+   replies faster.
+
+3. Open **Test call**, choose **🎙 Voice**, pick an agent and press **Start voice call**. Allow the
+   microphone when the browser asks. Use headphones: with speakers, the agent can hear its own
+   voice and interrupt itself.
+
+What you'll see: a status light (green = listening, amber = transcribing/thinking, blue = agent
+speaking), the live transcript, and under each agent reply the delay broken down into
+speech-to-text, Claude and voice. You can still type in the box during a voice call.
+
+Speech settings per agent (in the agent's YAML, see `domains/fintech-partnerships.yaml`):
+
+| Setting | Meaning |
+|---|---|
+| `stt.model` | `tiny.en` (fastest), `base.en` (default on `SPEECH_PROFILE=low`), `small.en` (most accurate) |
+| `stt.custom_vocabulary` | Names the recogniser should expect, e.g. your company and products |
+| `tts.voices.piper` | A Piper voice, e.g. `en_US-lessac-medium`, `en_US-amy-medium`, `en_GB-cori-medium` |
+| `tts.voices.macos` | A built-in Mac voice (no download), e.g. `Samantha`, or Indian English `Veena` / `Isha` once added in System Settings → Accessibility → Spoken Content |
+| `tts.provider` | `auto` (from `SPEECH_PROFILE`), `piper`, `macos`, or `kokoro` (more natural; needs macOS 13+ or Apple Silicon and `pip install kokoro-onnx`) |
+| `tts.speed` | 0.5 to 2.0 |
+| `call_rules.end_of_turn_silence_ms` | Pause that means "I've finished speaking" (default 700). Lower = snappier but may cut you off |
+| `call_rules.allow_interruptions` | `false` stops the agent being interrupted (useful without headphones) |
+| `call_rules.silence_timeout_s` | Silence before the agent asks "are you still there?"; after a second silence it ends the call |
+
+Licences: Piper (piper-tts) is GPL-3.0 and the Piper voices each have their own licence (see the
+voice's model card on Hugging Face); faster-whisper is MIT. Check these before shipping a product.
 
 ## Costs and models
 
@@ -136,3 +193,10 @@ and cost nothing.
 | Test call shows "Model not found" | Your account can't use that model; set `llm.model` in the agent, or `DEFAULT_LLM_MODEL` |
 | `make dev` says port in use | Stop the other process on 8000 or 5173 |
 | `npm install` fails on an old Node | Install Node 22 LTS |
+| Voice: "Speech engines are not installed" | In `backend/`: `pip install -r requirements-voice.txt` (or `make setup`), restart the backend |
+| Voice: "Microphone not available" | Allow the microphone for localhost in the browser (address-bar icon) and in macOS System Settings → Privacy & Security → Microphone for your browser |
+| Voice: agent stops talking by itself | It hears itself through the speakers: use headphones, or set `call_rules.allow_interruptions: false` |
+| Voice: agent cuts you off mid-sentence | Raise `call_rules.end_of_turn_silence_ms` (e.g. 1000) |
+| Voice: replies feel slow | Run `make bench-speech`; switch the agent to `stt.model: tiny.en`, and try `claude-haiku-5-5` for `llm.model` |
+| Voice: model download fails | The first call downloads from huggingface.co; check your internet connection, then run `make voice-models` |
+| Voice: `pip install` fails on onnxruntime | Use Python 3.11 or 3.12; on Intel Macs the requirements pin onnxruntime 1.19.2, which supports macOS 11+ |

@@ -99,16 +99,26 @@ llm:
   model: claude-opus-5-5
   effort: low
 
+# Voice calls. "auto" picks the engines for SPEECH_PROFILE in .env (low = faster-whisper base.en + Piper).
+# Run `make bench-speech` to see what is fast enough on your machine.
 stt:
-  provider: moonshine
+  provider: auto          # faster_whisper
+  model: null             # tiny.en (fastest), base.en, small.en (most accurate); null = profile default
   custom_vocabulary: [Acme Payments, POS, payment gateway, referral partnership]
 tts:
-  provider: piper
+  provider: auto          # piper | kokoro | macos (built-in Mac voices, nothing to download)
+  voices:                 # the voice to use with whichever engine ends up speaking
+    piper: en_US-lessac-medium   # other female voices: en_US-amy-medium, en_GB-cori-medium
+    kokoro: af_heart
+    macos: Samantha              # Indian English: Veena or Isha (add them in System Settings > Spoken Content)
+  speed: 1.0
 
 call_rules:
   max_duration_s: 300
   max_turns: 30
-  silence_timeout_s: 8
+  silence_timeout_s: 8          # seconds of caller silence before "are you still there?"
+  end_of_turn_silence_ms: 700   # how long a pause means the caller has finished speaking
+  allow_interruptions: true     # the caller can talk over the agent
   voicemail: leave_message
   voicemail_message: >
     Hi, this is Priya, an AI assistant from Acme Payments partnerships. I'm calling about a referral

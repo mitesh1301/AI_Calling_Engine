@@ -22,7 +22,17 @@ domain is **configuration and knowledge, not new code**.
 |---|---|
 | M0 Foundations | **Done**: native setup (`make setup`, `make dev`), FastAPI + MongoDB + React, tests and lint |
 | M1 Conversation brain (text) | **Done**: agent profiles (YAML), conversation engine with tools and stage tracking, text test console, persona simulator with judge, post-call analysis, two domain templates |
-| M2 Voice in the browser | Next |
+| M2 Voice in the browser | **Done**: two-way voice calls in the browser with local speech (Silero VAD, faster-whisper, Piper; macOS voices and Kokoro optional), barge-in, silence check-in and hang-up, per-turn voice latency, `make voice-models`, `make bench-speech` |
+| M3 Builder + knowledge | Next |
+
+**Change from the original plan (M2):** the voice loop is our own small asyncio pipeline
+(`backend/app/voice/`), not Pipecat, and Moonshine is replaced by faster-whisper `base.en`
+(`tiny.en` for slower machines). Reasons: current Pipecat and Moonshine pull in builds of
+onnxruntime that no longer support Intel Macs on macOS 12, and wiring our conversation engine
+(tools, call state, interruption notes) into Pipecat cost more than the ~600 lines of our own
+loop. The audio protocol is plain WebSocket PCM, which is also what Exotel, Plivo and Twilio media
+streams use, so Phase 2 phone lines add a transport adapter (8 kHz mu-law in and out) to the same
+loop. Pipecat stays an option if we later need WebRTC or its smart-turn model.
 
 The full example profile is `domains/fintech-partnerships.yaml`; setup steps are in `docs/SETUP.md`.
 
@@ -100,8 +110,8 @@ changes.
 
 | Provider | Type | Notes |
 |---|---|---|
-| **faster-whisper** (default on faster machines) | Open source (MIT), local | Good English accuracy. Model size by hardware: `base.en`/`small.en` on CPU, `large-v3-turbo` on an NVIDIA GPU. On Apple Silicon use the MLX build. Transcribes after each utterance (VAD-segmented), not word by word. |
-| **Moonshine** (default on your Mac) | Open source (MIT), local | Very small and fast on CPU, English only. Made for low-power hardware. |
+| **faster-whisper** (default everywhere; `base.en` on your Mac) | Open source (MIT), local | Good English accuracy. Model size by hardware: `base.en`/`small.en` on CPU, `large-v3-turbo` on an NVIDIA GPU. On Apple Silicon use the MLX build. Transcribes after each utterance (VAD-segmented), not word by word. |
+| Moonshine | Open source (MIT), local | Very small and fast on CPU, English only. Not used in M2: its dependencies need a newer onnxruntime than Intel Macs on macOS 12 can install. |
 | NVIDIA Parakeet | Open source, local or NVIDIA-hosted | Highly accurate English; best with an NVIDIA GPU. |
 | Deepgram | Cloud API | Real streaming, very low latency; strong production choice. |
 | Amazon Transcribe | Cloud (AWS) | en-IN / hi-IN support, custom vocabulary. |
@@ -118,8 +128,8 @@ changes.
 | Amazon Polly | Cloud (AWS) | Indian English voices; one AWS bill. |
 | Sarvam | Cloud API (India) | Indian languages in a later phase. |
 
-**Voice activity and end-of-turn detection** are open source in all modes (Silero VAD and
-Pipecat's smart-turn model).
+**Voice activity and end-of-turn detection** are open source in all modes: Silero VAD (the model
+bundled with faster-whisper) plus a configurable end-of-turn pause (`call_rules.end_of_turn_silence_ms`).
 
 Things to know about local speech: latency depends on your hardware. A laptop CPU will likely
 land at about 1.5–2.5 s voice-to-voice, a GPU or Apple Silicon at about 1 s. The per-turn
@@ -159,7 +169,7 @@ limits are speech models and tooling. The plan adapts like this:
 
   | Profile | STT | TTS | Meant for |
   |---|---|---|---|
-  | `low` (your Mac) | Moonshine base, or faster-whisper `base.en` int8 | Piper (medium voice) | Old/low-power CPUs |
+  | `low` (your Mac) | faster-whisper `base.en` int8 (`tiny.en` if slow) | Piper (medium voice) | Old/low-power CPUs |
   | `standard` | faster-whisper `small.en` | Kokoro | Modern laptops, Apple Silicon |
   | `gpu` | faster-whisper `large-v3-turbo` / Parakeet | Kokoro | NVIDIA GPU servers |
 

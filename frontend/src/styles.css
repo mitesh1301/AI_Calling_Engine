@@ -546,3 +546,74 @@ ul.bars .bar {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------------------------------------------------------------- voice calls */
+.voice-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+.voice-bar .orb {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex: none;
+  transition: background 0.2s;
+}
+.voice-bar.listening .orb {
+  background: var(--good);
+}
+.voice-bar.user_speaking .orb {
+  background: var(--good);
+  animation: pulse 0.8s infinite;
+}
+.voice-bar.transcribing .orb,
+.voice-bar.thinking .orb {
+  background: #d99a1e;
+  animation: pulse 1.2s infinite;
+}
+.voice-bar.agent_speaking .orb {
+  background: var(--accent);
+  animation: pulse 0.9s infinite;
+}
+.voice-bar .voice-status {
+  flex: 1;
+  font-weight: 600;
+}
+.voice-bar .level {
+  width: 120px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--line);
+  overflow: hidden;
+}
+.voice-bar .level div {
+  height: 100%;
+  width: 0;
+  background: var(--good);
+  transition: width 0.08s linear;
+}
+.note-box {
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  font-size: 13px;
+}
+@keyframes pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.25);
+    opacity: 0.7;
+  }
+}

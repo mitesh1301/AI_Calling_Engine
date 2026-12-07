@@ -72,6 +72,11 @@ llm:
   model: claude-opus-5-5
   effort: low
 
+tts:
+  voices:
+    piper: en_GB-cori-medium
+    macos: Samantha
+
 call_rules:
   max_duration_s: 240
   max_turns: 24

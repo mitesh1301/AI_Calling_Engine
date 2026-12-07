@@ -6,6 +6,7 @@ from fastapi import APIRouter
 
 from app.core.config import get_settings
 from app.core.db import get_db
+from app.voice import engines
 
 router = APIRouter(prefix="/api", tags=["system"])
 
@@ -29,6 +30,12 @@ async def health() -> dict[str, Any]:
             "credentials_configured": key_set if settings.llm_provider == "anthropic" else None,
         },
     }
+
+
+@router.get("/speech")
+async def speech() -> dict[str, Any]:
+    """Installed speech engines and the defaults for SPEECH_PROFILE."""
+    return engines.status(get_settings())
 
 
 @router.get("/stats")
