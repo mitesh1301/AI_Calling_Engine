@@ -70,7 +70,7 @@ make dev
 Or run the two parts in separate terminals. Backend, from `backend/` with the venv active:
 
 ```bash
-python -m uvicorn app.main:app --reload --port 8000
+python -m uvicorn app.main:app --reload --reload-dir app --port 8000
 ```
 
 Frontend, from `frontend/`:

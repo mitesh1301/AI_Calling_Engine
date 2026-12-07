@@ -27,7 +27,7 @@ setup:
 	@test -f .env || (cp .env.example .env && echo "Created .env: add your ANTHROPIC_API_KEY to it.")
 
 backend:
-	cd backend && $(RUN) python -m uvicorn app.main:app --reload --port 8000
+	cd backend && $(RUN) python -m uvicorn app.main:app --reload --reload-dir app --port 8000
 
 frontend:
 	cd frontend && npm run dev
