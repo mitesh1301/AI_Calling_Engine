@@ -105,8 +105,11 @@ def create_vad() -> VAD:
 
 @dataclass
 class TurnEvent:
-    kind: str  # "speech_start" | "speech_end"
-    audio: np.ndarray | None = None  # the utterance, for speech_end
+    kind: str  # "speech_start" | "pause" | "speech_end"
+    audio: np.ndarray | None = None  # the utterance so far (pause) or in full (speech_end)
+    # speech_end only: the caller stayed silent since the last "pause", so a transcript of the
+    # pause audio is also a transcript of the whole utterance (only silence was added).
+    same_as_pause: bool = False
 
 
 class TurnDetector:
@@ -115,6 +118,9 @@ class TurnDetector:
     speech_start fires after `start_ms` of speech; speech_end fires after `end_silence_ms` of silence
     and carries the utterance audio (with a little audio from before the start, so first syllables
     are not clipped). Utterances shorter than `min_utterance_ms` of speech are dropped as noise.
+
+    pause fires after `pause_ms` of silence inside an utterance, with the audio so far, so speech-to-
+    text can start while we wait to be sure the caller has finished (`early transcription`).
     """
 
     def __init__(
@@ -127,6 +133,7 @@ class TurnDetector:
         threshold: float = 0.5,
         max_utterance_s: float = 30.0,
         pre_roll_ms: int = 320,
+        pause_ms: int | None = 300,
     ):
         self.vad = vad
         self.threshold = threshold
@@ -134,6 +141,9 @@ class TurnDetector:
         self.start_frames = max(1, round(start_ms / FRAME_MS))
         self.min_speech_frames = max(1, round(min_utterance_ms / FRAME_MS))
         self.max_frames = int(max_utterance_s * 1000 / FRAME_MS)
+        self.pause_frames = (
+            max(1, round(pause_ms / FRAME_MS)) if pause_ms and pause_ms < end_silence_ms else None
+        )
         self.pre_roll: deque[np.ndarray] = deque(maxlen=max(1, round(pre_roll_ms / FRAME_MS)))
         self._buf = np.zeros(0, dtype=np.float32)
         self.reset()
@@ -144,6 +154,7 @@ class TurnDetector:
         self.speech_run = 0
         self.speech_frames = 0
         self.silence_run = 0
+        self.paused = False  # a pause event fired and no speech has followed it
         self.pre_roll.clear()
         self.vad.reset()
 
@@ -179,15 +190,21 @@ class TurnDetector:
         if speech:
             self.speech_frames += 1
             self.silence_run = 0
+            self.paused = False
         else:
             self.silence_run += 1
+        enough = self.speech_frames >= self.min_speech_frames
         if self.silence_run >= self.end_frames or len(self.frames) >= self.max_frames:
-            enough = self.speech_frames >= self.min_speech_frames
             audio = np.concatenate(self.frames) if enough else None
+            same = self.paused and self.silence_run >= self.end_frames
             self.in_speech = False
             self.frames = []
             self.speech_run = 0
             self.speech_frames = 0
             self.silence_run = 0
-            return TurnEvent("speech_end", audio)
+            self.paused = False
+            return TurnEvent("speech_end", audio, same_as_pause=same)
+        if self.pause_frames and self.silence_run == self.pause_frames and enough:
+            self.paused = True
+            return TurnEvent("pause", np.concatenate(self.frames))
         return None

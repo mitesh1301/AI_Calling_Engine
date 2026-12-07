@@ -6,7 +6,7 @@ outcome fields) plus its knowledge, not new code.
 
 - **Stack:** React + Vite (frontend), Python + FastAPI (backend), MongoDB
 - **AI:** Claude through your Anthropic API key (default) or Amazon Bedrock
-- **Speech:** local and open source by default (Silero VAD, faster-whisper, Piper); runs on a 2015 Intel Mac
+- **Speech:** local and open source by default (Silero VAD, Moonshine or faster-whisper, Piper); runs on a 2015 Intel Mac
 - **Status:** Phase 1, milestones M0–M2 done: text and voice calls in the browser (with
   interruptions and silence handling), persona simulator with an automated judge, post-call
   analysis. Agent builder and knowledge (M3) are next. Voice setup: `docs/SETUP.md#voice-calls`.

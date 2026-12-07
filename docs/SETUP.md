@@ -51,7 +51,7 @@ pip install -r requirements-dev.txt -r requirements-voice.txt
 
 `requirements.txt` has only what the app needs to run, `requirements-dev.txt` adds the test and
 lint tools, and `requirements-voice.txt` adds the local speech engines for voice calls
-(faster-whisper and Piper, about 300 MB). Activate the venv in every terminal where you run the
+(Moonshine, faster-whisper and Piper, about 300 MB). Activate the venv in every terminal where you run the
 backend or `make` targets.
 ### Keys (`.env`)
 
@@ -120,10 +120,10 @@ API docs: http://localhost:8000/docs.
 ## Voice calls
 
 Voice calls run entirely on your machine except Claude: your browser sends microphone audio to the
-backend, which detects when you stop talking (Silero VAD), transcribes you (faster-whisper),
+backend, which detects when you stop talking (Silero VAD), transcribes you (Moonshine),
 asks Claude, and speaks the reply (Piper). You can interrupt the agent by talking over it.
 
-1. Download the speech models once (about 200 MB; otherwise the first voice call does it):
+1. Download the speech models once (about 300 MB; otherwise the first voice call does it):
 
    ```bash
    make voice-models
@@ -141,10 +141,12 @@ asks Claude, and speaks the reply (Piper). You can interrupt the agent by talkin
    make bench-speech
    ```
 
-   It prints how long speech-to-text takes for each Whisper model (`tiny.en`, `base.en`,
-   `small.en`) and how long the voices take to speak a sentence. On an older Mac, if `base.en`
-   shows "slow", use `tiny.en`: set `stt.model: tiny.en` in the agent (Agents page) to make
-   replies faster.
+   It prints how long speech-to-text takes for each engine and model (Moonshine `tiny` and
+   `base`, Whisper `tiny.en` and `base.en`) and how long the voices take to speak a sentence.
+   Moonshine `base` is the default on `SPEECH_PROFILE=low`. If it shows "slow" on your machine,
+   set `stt.model: tiny` in the agent (Agents page). Transcription starts during your pause at
+   the end of a sentence, so up to about 0.4 s of it is hidden. For the quickest voice on a Mac,
+   set `tts.provider: macos`.
 
 3. Open **Test call**, choose **🎙 Voice**, pick an agent and press **Start voice call**. Allow the
    microphone when the browser asks. Use headphones: with speakers, the agent can hear its own
@@ -158,7 +160,8 @@ Speech settings per agent (in the agent's YAML, see `domains/fintech-partnership
 
 | Setting | Meaning |
 |---|---|
-| `stt.model` | `tiny.en` (fastest), `base.en` (default on `SPEECH_PROFILE=low`), `small.en` (most accurate) |
+| `stt.provider` | `auto` (from `SPEECH_PROFILE`), `moonshine` (fast on older CPUs), or `faster_whisper` |
+| `stt.model` | Moonshine: `tiny` (fastest) or `base` (default on `SPEECH_PROFILE=low`). Whisper: `tiny.en`, `base.en`, `small.en` (most accurate on fast machines). With `provider: auto`, the model name picks the engine |
 | `stt.custom_vocabulary` | Names the recogniser should expect, e.g. your company and products |
 | `tts.voices.piper` | A Piper voice, e.g. `en_US-lessac-medium`, `en_US-amy-medium`, `en_GB-cori-medium` |
 | `tts.voices.macos` | A built-in Mac voice (no download), e.g. `Samantha`, or Indian English `Veena` / `Isha` once added in System Settings → Accessibility → Spoken Content |
@@ -169,7 +172,7 @@ Speech settings per agent (in the agent's YAML, see `domains/fintech-partnership
 | `call_rules.silence_timeout_s` | Silence before the agent asks "are you still there?"; after a second silence it ends the call |
 
 Licences: Piper (piper-tts) is GPL-3.0 and the Piper voices each have their own licence (see the
-voice's model card on Hugging Face); faster-whisper is MIT. Check these before shipping a product.
+voice's model card on Hugging Face); Moonshine's English models and faster-whisper are MIT. Check these before shipping a product.
 
 ## Costs and models
 
@@ -202,6 +205,6 @@ and cost nothing.
 | Voice: "Microphone not available" | Allow the microphone for localhost in the browser (address-bar icon) and in macOS System Settings → Privacy & Security → Microphone for your browser |
 | Voice: agent stops talking by itself | It hears itself through the speakers: use headphones, or set `call_rules.allow_interruptions: false` |
 | Voice: agent cuts you off mid-sentence | Raise `call_rules.end_of_turn_silence_ms` (e.g. 1000) |
-| Voice: replies feel slow | Run `make bench-speech`; switch the agent to `stt.model: tiny.en`, and try `claude-haiku-5-5` for `llm.model` |
+| Voice: replies feel slow | Run `make bench-speech`; switch the agent to `stt.model: tiny` and `tts.provider: macos`, and try `claude-haiku-5-5` for `llm.model` |
 | Voice: model download fails | The first call downloads from huggingface.co; check your internet connection, then run `make voice-models` |
 | Voice: `pip install` fails on onnxruntime | Use Python 3.11 or 3.12; on Intel Macs the requirements pin onnxruntime 1.19.2, which supports macOS 11+ |

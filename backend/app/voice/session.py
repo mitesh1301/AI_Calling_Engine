@@ -42,6 +42,7 @@ class Utterance:
     audio: np.ndarray | None = None
     text: str | None = None
     typed: bool = False
+    early: "asyncio.Future[str] | None" = None  # transcript started during the caller's pause
 
 
 @dataclass
@@ -62,6 +63,7 @@ class Reply:
     caller_ended_at: float | None = None
     metrics: TurnMetrics | None = None
     stt_ms: float | None = None
+    end_announced: bool = False  # "agent_audio_end" has been sent
 
     @property
     def finished_sending(self) -> bool:
@@ -103,7 +105,11 @@ class VoiceCall:
         self.allow_interruptions = rules.allow_interruptions
         self.silence_timeout_s = float(rules.silence_timeout_s)
         self.barge_in_ms = barge_in_ms
-        self.vocabulary = session.profile.stt.custom_vocabulary
+        # Help speech-to-text with names it will hear: the agent's terms plus this contact's details.
+        self.vocabulary = list(session.profile.stt.custom_vocabulary) + [
+            v for v in session.engine.contact.values() if v and len(v) <= 60
+        ]
+        self.early: asyncio.Future[str] | None = None
 
         self.utterances: asyncio.Queue[Utterance] = asyncio.Queue()
         self.speech_q: asyncio.Queue[tuple[Reply, str]] = asyncio.Queue()
@@ -170,7 +176,13 @@ class VoiceCall:
         return reply
 
     async def check_played(self, reply: Reply) -> None:
-        if reply.seq != self.seq or not reply.played:
+        if reply.seq != self.seq:
+            return
+        if reply.finished_sending and not reply.end_announced:
+            # Tells the browser how many chunks make up this reply, so it can confirm playing all of it.
+            reply.end_announced = True
+            await self.send({"type": "agent_audio_end", "seq": reply.seq, "chunks": reply.chunks_sent})
+        if not reply.played:
             return
         self.idle_since = self.clock()
         if self.ending and not self.done.is_set():
@@ -236,11 +248,18 @@ class VoiceCall:
                 self.prompted_silence = False
                 self.ignore_utterance = self.agent_speaking() and not self.allow_interruptions
                 await self.send({"type": "vad", "speaking": True})
+            elif ev.kind == "pause":
+                if not self.ignore_utterance and ev.audio is not None:
+                    # Start speech-to-text now; if the caller stays quiet, the result is ready sooner.
+                    self.early = asyncio.ensure_future(
+                        asyncio.to_thread(self.stt.transcribe, ev.audio, self.vocabulary)
+                    )
             elif ev.kind == "speech_end":
                 await self.send({"type": "vad", "speaking": False})
                 self.idle_since = self.clock()
+                early, self.early = (self.early if ev.same_as_pause else None), None
                 if ev.audio is not None and not self.ignore_utterance:
-                    self.utterances.put_nowait(Utterance(self.clock(), audio=ev.audio))
+                    self.utterances.put_nowait(Utterance(self.clock(), audio=ev.audio, early=early))
                 elif self.carry and not self.busy and self.utterances.empty():
                     # Held-back words, and the "more speech" was only noise: answer them now.
                     self.utterances.put_nowait(Utterance(self.clock(), text=""))
@@ -307,9 +326,12 @@ class VoiceCall:
         text = utt.text
         if text is None and utt.audio is not None:
             await self.send({"type": "status", "status": "transcribing"})
-            t0 = self.clock()
-            text = await asyncio.to_thread(self.stt.transcribe, utt.audio, self.vocabulary)
-            stt_ms = (self.clock() - t0) * 1000
+            if utt.early is not None:
+                text = await utt.early
+            else:
+                text = await asyncio.to_thread(self.stt.transcribe, utt.audio, self.vocabulary)
+            # Measured from the end of the caller's turn: early transcription can make this near 0.
+            stt_ms = (self.clock() - utt.ended_at) * 1000
         if self.carry:
             text, self.carry = f"{self.carry} {text or ''}".strip(), ""
         if not text:

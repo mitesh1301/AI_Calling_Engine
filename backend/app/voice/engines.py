@@ -14,19 +14,24 @@ from typing import Any
 
 from app.core.config import Settings, secret
 from app.models.agent_profile import STTConfig, TTSConfig
-from app.voice.stt import STT, FasterWhisperSTT
+from app.voice.stt import STT, FasterWhisperSTT, MoonshineSTT
 from app.voice.tts import TTS, KokoroTTS, MacSayTTS, PiperTTS
 from app.voice.vad import silero_model_path
 
 log = logging.getLogger(__name__)
 
 PROFILE_DEFAULTS: dict[str, dict[str, str]] = {
-    "low": {"stt": "faster_whisper", "stt_model": "base.en", "tts": "piper"},
+    "low": {"stt": "moonshine", "stt_model": "base", "tts": "piper"},
     "standard": {"stt": "faster_whisper", "stt_model": "small.en", "tts": "kokoro"},
     "gpu": {"stt": "faster_whisper", "stt_model": "large-v3-turbo", "tts": "kokoro"},
 }
 DEFAULT_VOICES = {"piper": "en_US-lessac-medium", "kokoro": "af_heart", "macos": "Samantha"}
-STT_PROVIDERS = ["faster_whisper"]
+STT_PROVIDERS = ["moonshine", "faster_whisper"]
+STT_MODELS = {
+    "moonshine": ["tiny", "base"],
+    "faster_whisper": ["tiny.en", "base.en", "small.en", "large-v3-turbo"],
+}
+DEFAULT_STT_MODELS = {"moonshine": "base", "faster_whisper": "base.en"}
 TTS_PROVIDERS = ["piper", "kokoro", "macos"]
 
 
@@ -37,6 +42,10 @@ class SpeechUnavailable(RuntimeError):
 def installed(provider: str) -> bool:
     if provider == "faster_whisper":
         return importlib.util.find_spec("faster_whisper") is not None
+    if provider == "moonshine":
+        return all(
+            importlib.util.find_spec(m) is not None for m in ("onnxruntime", "tokenizers", "huggingface_hub")
+        )
     if provider == "piper":
         return any(importlib.util.find_spec(m) is not None for m in ("piper_tts", "piper"))
     if provider == "kokoro":
@@ -61,9 +70,27 @@ def choose(stt: STTConfig, tts: TTSConfig, settings: Settings) -> SpeechChoice:
     notes: list[str] = []
 
     stt_provider = defaults["stt"] if stt.provider == "auto" else stt.provider
+    if stt.provider == "auto" and stt.model:
+        # A model name alone picks its engine: tiny.en -> faster_whisper, base -> moonshine.
+        stt_provider = next(
+            (p for p, models in STT_MODELS.items() if stt.model.split("/")[-1] in models), stt_provider
+        )
     if stt_provider not in STT_PROVIDERS:
         raise SpeechUnavailable(f"Unknown speech-to-text provider '{stt_provider}'. Use: {STT_PROVIDERS}")
-    stt_model = stt.model or defaults["stt_model"]
+    if stt.provider == "auto" and not stt.model and not installed(stt_provider):
+        other = next((p for p in STT_PROVIDERS if p != stt_provider and installed(p)), None)
+        if other is not None:
+            notes.append(f"{stt_provider} is not installed here, so speech-to-text uses {other}.")
+            stt_provider = other
+            stt = stt.model_copy(update={"model": DEFAULT_STT_MODELS[other]})
+    if stt.model:
+        stt_model = stt.model
+    elif stt.provider == "auto":
+        stt_model = defaults["stt_model"]
+    else:
+        stt_model = DEFAULT_STT_MODELS[stt_provider]
+    if stt_provider == "moonshine" and stt_model.split("/")[-1] not in STT_MODELS["moonshine"]:
+        raise SpeechUnavailable(f"Moonshine models are tiny and base, got '{stt_model}' (stt.model)")
 
     wanted = defaults["tts"] if tts.provider == "auto" else tts.provider
     if wanted not in TTS_PROVIDERS:
@@ -97,20 +124,21 @@ def _cached(key: tuple[Any, ...], make):  # type: ignore[no-untyped-def]
 def load_stt(provider: str, model: str, settings: Settings) -> STT:
     if not installed(provider):
         raise SpeechUnavailable(
-            "Speech-to-text (faster-whisper) is not installed. Run: pip install -r requirements-voice.txt "
+            f"Speech-to-text ({provider}) is not installed. Run: pip install -r requirements-voice.txt "
             "(in backend/)"
         )
     device = "cuda" if settings.speech_profile == "gpu" else "cpu"
 
     def make() -> STT:
         log.info("Loading speech-to-text %s/%s (first use downloads the model)", provider, model)
-        engine = FasterWhisperSTT(
-            model,
-            settings.models_dir,
-            device=device,
-            threads=settings.stt_threads,
-            hf_token=secret(settings.hf_token),
-        )
+        token = secret(settings.hf_token)
+        engine: FasterWhisperSTT | MoonshineSTT
+        if provider == "moonshine":
+            engine = MoonshineSTT(model, settings.models_dir, threads=settings.stt_threads, hf_token=token)
+        else:
+            engine = FasterWhisperSTT(
+                model, settings.models_dir, device=device, threads=settings.stt_threads, hf_token=token
+            )
         engine.warm_up()
         return engine
 

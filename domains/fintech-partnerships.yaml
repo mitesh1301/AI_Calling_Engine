@@ -99,11 +99,11 @@ llm:
   model: claude-opus-5-5
   effort: low
 
-# Voice calls. "auto" picks the engines for SPEECH_PROFILE in .env (low = faster-whisper base.en + Piper).
+# Voice calls. "auto" picks the engines for SPEECH_PROFILE in .env (low = Moonshine base + Piper).
 # Run `make bench-speech` to see what is fast enough on your machine.
 stt:
-  provider: auto          # faster_whisper
-  model: null             # tiny.en (fastest), base.en, small.en (most accurate); null = profile default
+  provider: auto          # moonshine (fast on older CPUs) | faster_whisper
+  model: null             # moonshine: tiny, base; faster_whisper: tiny.en, base.en, small.en; null = profile default
   custom_vocabulary: [Acme Payments, POS, payment gateway, referral partnership]
 tts:
   provider: auto          # piper | kokoro | macos (built-in Mac voices, nothing to download)

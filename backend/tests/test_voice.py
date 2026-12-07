@@ -89,8 +89,21 @@ def test_sentence_chunker_streams_sentences() -> None:
 def test_turn_detector_segments_utterances() -> None:
     det = TurnDetector(EnergyVAD(), end_silence_ms=500)
     events = det.feed(silence(0.5)) + det.feed(tone(0.6)) + det.feed(silence(0.7))
-    assert [e.kind for e in events] == ["speech_start", "speech_end"]
-    assert events[1].audio is not None and 0.7 < len(events[1].audio) / SAMPLE_RATE < 1.6
+    assert [e.kind for e in events] == ["speech_start", "pause", "speech_end"]
+    assert events[2].audio is not None and 0.7 < len(events[2].audio) / SAMPLE_RATE < 1.6
+    assert events[2].same_as_pause  # only silence after the pause: the early transcript is valid
+
+    resumed = TurnDetector(EnergyVAD(), end_silence_ms=500)
+    ev = resumed.feed(silence(0.3)) + resumed.feed(tone(0.5)) + resumed.feed(silence(0.35))
+    ev += resumed.feed(tone(0.4)) + resumed.feed(silence(0.7))
+    # Talking again after a pause invalidates it; the second pause covers the whole utterance.
+    assert [e.kind for e in ev] == ["speech_start", "pause", "pause", "speech_end"] and ev[-1].same_as_pause
+    assert len(ev[2].audio) > len(ev[1].audio)
+
+    noisy = TurnDetector(EnergyVAD(), end_silence_ms=500)  # speech right up to the end: no valid pause
+    ev = noisy.feed(silence(0.3)) + noisy.feed(tone(0.5)) + noisy.feed(silence(0.35)) + noisy.feed(tone(0.2))
+    ev += noisy.feed(silence(0.25)) + noisy.feed(tone(0.1)) + noisy.feed(silence(0.6))
+    assert ev[-1].kind == "speech_end"
 
     blip = TurnDetector(EnergyVAD(), end_silence_ms=300)
     assert blip.feed(silence(0.3)) + blip.feed(tone(0.05)) + blip.feed(silence(0.5)) == []
@@ -102,16 +115,34 @@ def test_turn_detector_segments_utterances() -> None:
 
 def test_engine_choice_falls_back_and_explains(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = Settings(speech_profile="standard")
-    have = {"faster_whisper": True, "piper": True, "kokoro": False, "macos": False}
+    have = {"moonshine": True, "faster_whisper": True, "piper": True, "kokoro": False, "macos": False}
     monkeypatch.setattr(engines, "installed", lambda p: have[p])
     c = engines.choose(STTConfig(), TTSConfig(voices={"piper": "en_GB-cori-medium"}), settings)
-    assert (c.stt_model, c.tts, c.voice) == ("small.en", "piper", "en_GB-cori-medium")
+    assert (c.stt, c.stt_model, c.tts, c.voice) == (
+        "faster_whisper",
+        "small.en",
+        "piper",
+        "en_GB-cori-medium",
+    )
     assert c.notes and "kokoro" in c.notes[0]
 
-    low = engines.choose(
-        STTConfig(model="tiny.en"), TTSConfig(provider="piper", voice="en_US-amy-low"), Settings()
+    low = Settings(speech_profile="low")
+    assert (engines.choose(STTConfig(), TTSConfig(), low).stt_model) == "base"
+    assert engines.choose(STTConfig(), TTSConfig(), low).stt == "moonshine"
+    # A model name alone picks its engine.
+    whisper = engines.choose(
+        STTConfig(model="tiny.en"), TTSConfig(provider="piper", voice="en_US-amy-low"), low
     )
-    assert (low.stt_model, low.tts, low.voice) == ("tiny.en", "piper", "en_US-amy-low")
+    assert (whisper.stt, whisper.stt_model, whisper.voice) == ("faster_whisper", "tiny.en", "en_US-amy-low")
+    assert engines.choose(STTConfig(provider="faster_whisper"), TTSConfig(), low).stt_model == "base.en"
+    with pytest.raises(SpeechUnavailable):
+        engines.choose(STTConfig(provider="moonshine", model="small.en"), TTSConfig(), low)
+    have["moonshine"] = False
+    fallback = engines.choose(STTConfig(), TTSConfig(), low)
+    assert (fallback.stt, fallback.stt_model) == (
+        "faster_whisper",
+        "base.en",
+    ) and "moonshine" in fallback.notes[0]
 
     have["piper"] = False
     with pytest.raises(SpeechUnavailable):
@@ -197,10 +228,10 @@ def receive_opening(ws, tts: FakeTTS) -> int:
     """Read until the opening's audio has all arrived; returns the number of audio chunks."""
     seen = recv_until(ws, is_json("ready"))
     assert seen[0][1]["status"] == "loading" and seen[-1][1]["tts"] == "fake-tts"
-    seen = recv_until(ws, lambda item: item[0] == "audio")
-    while len(tts.spoken) > audio_count(seen) or audio_count(seen) == 0:
-        seen.append(recv(ws))
-    return audio_count(seen)
+    seen = recv_until(ws, is_json("agent_audio_end"))
+    end = seen[-1][1]
+    assert end["seq"] == 1 and end["chunks"] == audio_count(seen) > 0
+    return end["chunks"]
 
 
 def test_voice_call_turn_with_latency_metrics(voice_app) -> None:

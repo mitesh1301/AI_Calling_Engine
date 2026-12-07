@@ -2,7 +2,7 @@
 
 Synthesises a typical caller sentence, then measures:
   text-to-speech  time to produce the first sentence (what the caller waits for)
-  speech-to-text  time to transcribe a ~3 second utterance, per model
+  speech-to-text  time to transcribe a ~5 second utterance, per provider:model
   VAD             cost per 32 ms audio frame
 and prints which settings keep the agent's reply under about 1.5 seconds on top of Claude's time.
 """
@@ -40,7 +40,11 @@ def _median_ms(fn, runs: int) -> tuple[float, object]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--stt-models", default="tiny.en,base.en,small.en", help="comma-separated whisper models")
+    ap.add_argument(
+        "--stt",
+        default="moonshine:tiny,moonshine:base,faster_whisper:tiny.en,faster_whisper:base.en",
+        help="comma-separated provider:model (engines that are not installed are skipped)",
+    )
     ap.add_argument(
         "--tts",
         default="piper:en_US-lessac-low,piper:en_US-lessac-medium,kokoro:af_heart,macos:Samantha",
@@ -78,19 +82,20 @@ def main() -> int:
 
     utt_s = len(caller_audio) / SAMPLE_RATE
     print(f"\nSpeech-to-text ({utt_s:.1f}s caller utterance)")
-    if not engines.installed("faster_whisper"):
-        print("  faster-whisper is not installed: pip install -r requirements-voice.txt")
-    else:
-        for model in args.stt_models.split(","):
-            try:
-                t = time.perf_counter()
-                stt = engines.load_stt("faster_whisper", model, settings)
-                load_s = time.perf_counter() - t
-                ms, text = _median_ms(lambda stt=stt: stt.transcribe(caller_audio), args.runs)  # type: ignore[misc]
-                verdict = "good" if ms < 600 else "ok" if ms < 1200 else "slow"
-                print(f"  {model:12} {ms:6.0f} ms  (load {load_s:.1f}s)  {verdict}   heard: {text!r}")
-            except Exception as e:
-                print(f"  {model:12} failed: {type(e).__name__}: {e}")
+    for spec in args.stt.split(","):
+        provider, model = spec.split(":", 1)
+        if not engines.installed(provider):
+            print(f"  {spec:28} not installed, skipped (pip install -r requirements-voice.txt)")
+            continue
+        try:
+            t = time.perf_counter()
+            stt = engines.load_stt(provider, model, settings)
+            load_s = time.perf_counter() - t
+            ms, text = _median_ms(lambda stt=stt: stt.transcribe(caller_audio), args.runs)  # type: ignore[misc]
+            verdict = "good" if ms < 600 else "ok" if ms < 1200 else "slow"
+            print(f"  {spec:28} {ms:6.0f} ms  (load {load_s:.1f}s)  {verdict}   heard: {text!r}")
+        except Exception as e:
+            print(f"  {spec:28} failed: {type(e).__name__}: {e}")
 
     vad = create_vad()
     frames = caller_audio[: len(caller_audio) // FRAME * FRAME].reshape(-1, FRAME)
@@ -101,9 +106,10 @@ def main() -> int:
     print(f"\nVoice activity detection ({vad.name}): {per:.2f} ms per 32 ms frame")
     print(
         "\nPick the fastest speech-to-text model whose transcript is right, and set it per agent "
-        "(stt.model) or change SPEECH_PROFILE in .env. The agent's reply delay is roughly: "
+        "(stt.provider and stt.model) or change SPEECH_PROFILE in .env. The agent's reply delay is roughly: "
         "end-of-turn pause (call_rules.end_of_turn_silence_ms) + speech-to-text + Claude's first "
-        "sentence + text-to-speech."
+        "sentence + text-to-speech. Speech-to-text starts during the pause, so up to about 0.4 s of it "
+        "is hidden."
     )
     return 0
 

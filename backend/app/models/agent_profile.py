@@ -80,9 +80,10 @@ class LLMConfig(_Model):
 
 
 class STTConfig(_Model):
-    # "auto" uses the default for SPEECH_PROFILE. Otherwise: faster_whisper.
+    # "auto" uses the default for SPEECH_PROFILE. Otherwise: moonshine or faster_whisper.
     provider: str = "auto"
-    # Engine model, e.g. tiny.en, base.en, small.en for faster_whisper. None = profile default.
+    # Engine model: tiny or base for moonshine; tiny.en, base.en, small.en for faster_whisper.
+    # None = profile default. With provider auto, a model name picks its engine.
     model: str | None = None
     # Names and terms the recogniser should expect (company and product names).
     custom_vocabulary: list[str] = []

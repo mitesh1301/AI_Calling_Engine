@@ -184,6 +184,7 @@ export type VoiceEvent =
   | { type: "vad"; speaking: boolean }
   | { type: "caller_transcript"; text: string; typed: boolean }
   | { type: "agent_audio_start"; seq: number }
+  | { type: "agent_audio_end"; seq: number; chunks: number }
   | { type: "interrupt"; heard: string }
   | { type: "agent_line"; text: string }
   | { type: "turn_metrics"; metrics: TurnMetrics };
